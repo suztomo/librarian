@@ -46,6 +46,8 @@ func fillDefaults(lib *config.Library, d *config.Default) *config.Library {
 		lib.Output = d.Output
 	}
 	switch {
+	case d.Cpp != nil:
+		return fillCpp(lib, d)
 	case d.Go != nil:
 		return fillGo(lib, d)
 	case d.Java != nil:
@@ -63,6 +65,23 @@ func fillDefaults(lib *config.Library, d *config.Default) *config.Library {
 	default:
 		return lib
 	}
+}
+
+// fillCpp populates empty C++-specific fields in lib from the provided default.
+func fillCpp(lib *config.Library, d *config.Default) *config.Library {
+	if d == nil || d.Cpp == nil {
+		return lib
+	}
+	if lib.Cpp == nil {
+		lib.Cpp = &config.CppLibrary{}
+	}
+	if lib.Cpp.ClangFormat == "" {
+		lib.Cpp.ClangFormat = d.Cpp.ClangFormat
+	}
+	if lib.Cpp.CopyrightYear == "" {
+		lib.Cpp.CopyrightYear = d.Cpp.CopyrightYear
+	}
+	return lib
 }
 
 // fillPHP populates empty PHP-specific fields in lib from the provided default.
@@ -328,7 +347,7 @@ func applyDefaults(language string, lib *config.Library, defaults *config.Defaul
 // derive the API path.
 func canDeriveAPIPath(language string) bool {
 	switch language {
-	case config.LanguageGo, config.LanguagePython, config.LanguageNodejs, config.LanguageJava, config.LanguagePhp, config.LanguageRuby:
+	case config.LanguageCpp, config.LanguageGo, config.LanguagePython, config.LanguageNodejs, config.LanguageJava, config.LanguagePhp, config.LanguageRuby:
 		return false
 	default:
 		return true
@@ -418,6 +437,8 @@ func resolvePreview(lib *config.Library, language string) *config.Library {
 		res.SpecificationFormat = p.SpecificationFormat
 	}
 	switch language {
+	case config.LanguageCpp:
+		res.Cpp = mergeCpp(res.Cpp, p.Cpp)
 	case config.LanguageDotnet:
 		res.Dotnet = mergeDotnet(res.Dotnet, p.Dotnet)
 	case config.LanguageDart:
@@ -905,5 +926,37 @@ func mergeSwift(dst, src *config.SwiftPackage) *config.SwiftPackage {
 		res.IdempotencyHook = src.IdempotencyHook
 	}
 	res.Discovery = mergeCommonDiscovery(res.Discovery, src.Discovery)
+	return &res
+}
+
+func mergeCpp(dst, src *config.CppLibrary) *config.CppLibrary {
+	if src == nil {
+		return dst
+	}
+	if dst == nil {
+		return src
+	}
+	res := *dst
+	if src.ClangFormat != "" {
+		res.ClangFormat = src.ClangFormat
+	}
+	if src.CopyrightYear != "" {
+		res.CopyrightYear = src.CopyrightYear
+	}
+	if src.Modules != nil {
+		res.Modules = src.Modules
+	}
+	if src.AutoDiscoverProtos != "" {
+		res.AutoDiscoverProtos = src.AutoDiscoverProtos
+	}
+	if src.ExcludedServices != nil {
+		res.ExcludedServices = src.ExcludedServices
+	}
+	if src.CopyrightYearOverrides != nil {
+		res.CopyrightYearOverrides = src.CopyrightYearOverrides
+	}
+	if src.Defaults != nil {
+		res.Defaults = src.Defaults
+	}
 	return &res
 }

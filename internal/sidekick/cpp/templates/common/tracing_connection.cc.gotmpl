@@ -1,0 +1,110 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.TracingConnectionCCIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+
+{{ .Codec.ClassPrefix }}TracingConnection::{{ .Codec.ClassPrefix }}TracingConnection(
+    std::shared_ptr<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}Connection> child)
+    : child_(std::move(child)) {}
+{{- $ns := .Codec.Namespace }}
+{{- $classPrefix := .Codec.ClassPrefix }}
+{{- range .Codec.Methods }}
+  {{- "\n" }}
+  {{- if .Codec.IsPagination }}
+{{ .Codec.PaginationRangeType }}
+{{ $classPrefix }}TracingConnection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} request) {
+  auto span = internal::MakeSpan(
+      "{{ $ns }}::{{ $classPrefix }}Connection::{{ .Codec.Name }}");
+  internal::OTelScope scope(span);
+  auto sr = child_->{{ .Codec.Name }}(std::move(request));
+  return internal::MakeTracedStreamRange<{{ .Codec.PaginationItemType }}>(
+      std::move(span), std::move(sr));
+}
+  {{- else if .Codec.IsAnyLRO }}
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}TracingConnection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpan(
+      "{{ $ns }}::{{ $classPrefix }}Connection::{{ .Codec.Name }}");
+  internal::OTelScope scope(span);
+  return internal::EndSpan(std::move(span), child_->{{ .Codec.Name }}(request));
+}
+
+StatusOr<{{ .Codec.LROOperationType }}>
+{{ $classPrefix }}TracingConnection::{{ .Codec.Name }}(
+    NoAwaitTag, {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpan(
+      "{{ $ns }}::{{ $classPrefix }}Connection::{{ .Codec.Name }}");
+  opentelemetry::trace::Scope scope(span);
+  return internal::EndSpan(*span,
+                           child_->{{ .Codec.Name }}(NoAwaitTag{}, request));
+}
+
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}TracingConnection::{{ .Codec.Name }}(
+    {{ .Codec.LROOperationType }} const& operation) {
+  auto span = internal::MakeSpan(
+      "{{ $ns }}::{{ $classPrefix }}Connection::{{ .Codec.Name }}");
+  internal::OTelScope scope(span);
+  return internal::EndSpan(std::move(span),
+                           child_->{{ .Codec.Name }}(operation));
+}
+  {{- else if .Codec.IsStreamingRead }}
+StreamRange<{{ .Codec.ResponseType }}>
+{{ $classPrefix }}TracingConnection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpan(
+      "{{ $ns }}::{{ $classPrefix }}Connection::{{ .Codec.Name }}");
+  internal::OTelScope scope(span);
+  auto sr = child_->{{ .Codec.Name }}(request);
+  return internal::MakeTracedStreamRange<{{ .Codec.ResponseType }}>(
+      std::move(span), std::move(sr));
+}
+  {{- else if .Codec.IsBidiStreaming }}
+std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}TracingConnection::Async{{ .Codec.Name }}() {
+  return child_->Async{{ .Codec.Name }}();
+}
+  {{- else if not .Codec.IsStreamingWrite }}
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}TracingConnection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpan(
+      "{{ $ns }}::{{ $classPrefix }}Connection::{{ .Codec.Name }}");
+  auto scope = opentelemetry::trace::Scope(span);
+  return internal::EndSpan(*span, child_->{{ .Codec.Name }}(request));
+}
+  {{- end }}
+{{- end }}
+
+std::shared_ptr<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}Connection>
+Make{{ .Codec.ClassPrefix }}TracingConnection(
+    std::shared_ptr<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}Connection> conn) {
+  if (internal::TracingEnabled(conn->options())) {
+    conn = std::make_shared<{{ .Codec.ClassPrefix }}TracingConnection>(
+        std::move(conn));
+  }
+  return conn;
+}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}

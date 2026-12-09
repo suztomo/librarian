@@ -142,6 +142,12 @@ func (b *MessageBuilder) WithPackage(pkg string) *MessageBuilder {
 	return b
 }
 
+// WithSourceFile sets the source proto file defining the message.
+func (b *MessageBuilder) WithSourceFile(sourceFile string) *MessageBuilder {
+	b.message.sourceFile = sourceFile
+	return b
+}
+
 // WithPagination sets the pagination info for the message.
 func (b *MessageBuilder) WithPagination(pagination *PaginationInfo) *MessageBuilder {
 	b.message.pagination = pagination

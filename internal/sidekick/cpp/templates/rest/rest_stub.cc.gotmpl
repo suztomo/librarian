@@ -1,0 +1,508 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.RestStubCCIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+{{- if .Codec.HasAnyLRO }}
+
+Default{{ .Codec.ClassPrefix }}RestStub::Default{{ .Codec.ClassPrefix }}RestStub(
+    Options options)
+    : service_(rest_internal::MakePooledRestClient(
+          options.get<EndpointOption>(), options)),
+      operations_(rest_internal::MakePooledRestClient(
+{{- if .Codec.HasGRPCLRO }}
+          options.get<rest_internal::LongrunningEndpointOption>(), options)),
+{{- else }}
+          options.get<EndpointOption>(), options)),
+{{- end }}
+      options_(std::move(options)) {}
+
+Default{{ .Codec.ClassPrefix }}RestStub::Default{{ .Codec.ClassPrefix }}RestStub(
+    std::shared_ptr<rest_internal::RestClient> service,
+    std::shared_ptr<rest_internal::RestClient> operations, Options options)
+    : service_(std::move(service)),
+      operations_(std::move(operations)),
+      options_(std::move(options)) {}
+{{- else }}
+
+Default{{ .Codec.ClassPrefix }}RestStub::Default{{ .Codec.ClassPrefix }}RestStub(
+    Options options)
+    : service_(rest_internal::MakePooledRestClient(
+          options.get<EndpointOption>(), options)),
+      options_(std::move(options)) {}
+
+Default{{ .Codec.ClassPrefix }}RestStub::Default{{ .Codec.ClassPrefix }}RestStub(
+    std::shared_ptr<rest_internal::RestClient> service, Options options)
+    : service_(std::move(service)), options_(std::move(options)) {}
+{{- end }}
+{{- range .Codec.RestMethods }}
+  {{- if .Codec.IsAnyLRO }}
+
+future<StatusOr<{{ .Codec.ResponseType }}>>
+Default{{ $.Codec.ClassPrefix }}RestStub::Async{{ .Codec.Name }}(
+    CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  promise<StatusOr<{{ .Codec.ResponseType }}>> p;
+  future<StatusOr<{{ .Codec.ResponseType }}>> f = p.get_future();
+  std::thread t{
+      [](auto p, auto service, auto request, auto rest_context, auto options) {
+        StatusOr<std::string> path = rest_internal::EncodePath(
+    {{- range .Codec.RestPathSegments }}
+      {{- if .IsAPIVersion }}
+            rest_internal::DetermineApiVersion("{{ .Literal }}", *options){{- if not .IsLast }},{{- end }}
+      {{- else if .IsMultiSegment }}
+            rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+      {{- else if .IsField }}
+            {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+      {{- else if .IsVerb }}
+            rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+      {{- else }}
+            "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+      {{- end }}
+    {{- end }}
+        );
+        if (!path) {
+          p.set_value(std::move(path).status());
+          return;
+        }
+        std::vector<std::pair<std::string, std::string>> query_params;
+    {{- range .Codec.RestQueryParams }}
+      {{- if .CheckPresence }}
+        {{- if .IsString }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? {{ .CppExpr }} : "")});
+        {{- else if .IsBool }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? ({{ .CppExpr }} ? "1" : "0") : "")});
+        {{- else }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? std::to_string({{ .CppExpr }}) : "")});
+        {{- end }}
+      {{- else }}
+        {{- if .IsString }}
+        query_params.push_back({"{{ .WireName }}", {{ .CppExpr }}});
+        {{- else if .IsBool }}
+        query_params.push_back({"{{ .WireName }}", ({{ .CppExpr }} ? "1" : "0")});
+        {{- else }}
+        query_params.push_back({"{{ .WireName }}", std::to_string({{ .CppExpr }})});
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if .Codec.HasRestQueryParams }}
+        query_params =
+            rest_internal::TrimEmptyQueryParameters(std::move(query_params));
+    {{- end }}
+        p.set_value(rest_internal::{{ .Codec.RestVerb }}<{{ .Codec.ResponseType }}>(
+            *service, *rest_context, {{ .Codec.RestRequestResource }}, false,
+            *std::move(path), std::move(query_params)));
+      },
+      std::move(p),
+      service_,
+      request,
+      std::move(rest_context),
+      std::move(options)};
+  return f.then([t = std::move(t), cq](auto f) mutable {
+    cq.RunAsync([t = std::move(t)]() mutable { t.join(); });
+    return f.get();
+  });
+}
+
+StatusOr<{{ .Codec.ResponseType }}>
+Default{{ $.Codec.ClassPrefix }}RestStub::{{ .Codec.Name }}(
+    google::cloud::rest_internal::RestContext& rest_context,
+    Options const& options, {{ .Codec.RequestType }} const& request) {
+  StatusOr<std::string> path = rest_internal::EncodePath(
+    {{- range .Codec.RestPathSegments }}
+      {{- if .IsAPIVersion }}
+      rest_internal::DetermineApiVersion("{{ .Literal }}", options){{- if not .IsLast }},{{- end }}
+      {{- else if .IsMultiSegment }}
+      rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+      {{- else if .IsField }}
+      {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+      {{- else if .IsVerb }}
+      rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+      {{- else }}
+      "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+      {{- end }}
+    {{- end }}
+  );
+  if (!path) return std::move(path).status();
+  std::vector<std::pair<std::string, std::string>> query_params;
+    {{- range .Codec.RestQueryParams }}
+      {{- if .CheckPresence }}
+        {{- if .IsString }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? {{ .CppExpr }} : "")});
+        {{- else if .IsBool }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? ({{ .CppExpr }} ? "1" : "0") : "")});
+        {{- else }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? std::to_string({{ .CppExpr }}) : "")});
+        {{- end }}
+      {{- else }}
+        {{- if .IsString }}
+  query_params.push_back({"{{ .WireName }}", {{ .CppExpr }}});
+        {{- else if .IsBool }}
+  query_params.push_back({"{{ .WireName }}", ({{ .CppExpr }} ? "1" : "0")});
+        {{- else }}
+  query_params.push_back({"{{ .WireName }}", std::to_string({{ .CppExpr }})});
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if .Codec.HasRestQueryParams }}
+  query_params =
+      rest_internal::TrimEmptyQueryParameters(std::move(query_params));
+    {{- end }}
+  return rest_internal::{{ .Codec.RestVerb }}<{{ .Codec.ResponseType }}>(
+      *service_, rest_context, {{ .Codec.RestRequestResource }}, false,
+      *std::move(path), std::move(query_params));
+}
+  {{- else if .Codec.ReturnsEmpty }}
+
+Status Default{{ $.Codec.ClassPrefix }}RestStub::{{ .Codec.Name }}(
+    google::cloud::rest_internal::RestContext& rest_context,
+    Options const& options, {{ .Codec.RequestType }} const& request) {
+  StatusOr<std::string> path = rest_internal::EncodePath(
+    {{- range .Codec.RestPathSegments }}
+      {{- if .IsAPIVersion }}
+      rest_internal::DetermineApiVersion("{{ .Literal }}", options){{- if not .IsLast }},{{- end }}
+      {{- else if .IsMultiSegment }}
+      rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+      {{- else if .IsField }}
+      {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+      {{- else if .IsVerb }}
+      rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+      {{- else }}
+      "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+      {{- end }}
+    {{- end }}
+  );
+  if (!path) return std::move(path).status();
+  std::vector<std::pair<std::string, std::string>> query_params;
+    {{- range .Codec.RestQueryParams }}
+      {{- if .CheckPresence }}
+        {{- if .IsString }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? {{ .CppExpr }} : "")});
+        {{- else if .IsBool }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? ({{ .CppExpr }} ? "1" : "0") : "")});
+        {{- else }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? std::to_string({{ .CppExpr }}) : "")});
+        {{- end }}
+      {{- else }}
+        {{- if .IsString }}
+  query_params.push_back({"{{ .WireName }}", {{ .CppExpr }}});
+        {{- else if .IsBool }}
+  query_params.push_back({"{{ .WireName }}", ({{ .CppExpr }} ? "1" : "0")});
+        {{- else }}
+  query_params.push_back({"{{ .WireName }}", std::to_string({{ .CppExpr }})});
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if .Codec.HasRestQueryParams }}
+  query_params =
+      rest_internal::TrimEmptyQueryParameters(std::move(query_params));
+    {{- end }}
+  return rest_internal::{{ .Codec.RestVerb }}<
+      google::cloud::rest_internal::EmptyResponseType>(
+      *service_, rest_context, {{ .Codec.RestRequestResource }}, false,
+      *std::move(path), std::move(query_params));
+}
+  {{- else }}
+
+StatusOr<{{ .Codec.ResponseType }}>
+Default{{ $.Codec.ClassPrefix }}RestStub::{{ .Codec.Name }}(
+    google::cloud::rest_internal::RestContext& rest_context,
+    Options const& options, {{ .Codec.RequestType }} const& request) {
+  StatusOr<std::string> path = rest_internal::EncodePath(
+    {{- range .Codec.RestPathSegments }}
+      {{- if .IsAPIVersion }}
+      rest_internal::DetermineApiVersion("{{ .Literal }}", options){{- if not .IsLast }},{{- end }}
+      {{- else if .IsMultiSegment }}
+      rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+      {{- else if .IsField }}
+      {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+      {{- else if .IsVerb }}
+      rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+      {{- else }}
+      "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+      {{- end }}
+    {{- end }}
+  );
+  if (!path) return std::move(path).status();
+  std::vector<std::pair<std::string, std::string>> query_params;
+    {{- range .Codec.RestQueryParams }}
+      {{- if .CheckPresence }}
+        {{- if .IsString }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? {{ .CppExpr }} : "")});
+        {{- else if .IsBool }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? ({{ .CppExpr }} ? "1" : "0") : "")});
+        {{- else }}
+  query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? std::to_string({{ .CppExpr }}) : "")});
+        {{- end }}
+      {{- else }}
+        {{- if .IsString }}
+  query_params.push_back({"{{ .WireName }}", {{ .CppExpr }}});
+        {{- else if .IsBool }}
+  query_params.push_back({"{{ .WireName }}", ({{ .CppExpr }} ? "1" : "0")});
+        {{- else }}
+  query_params.push_back({"{{ .WireName }}", std::to_string({{ .CppExpr }})});
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if .Codec.HasRestQueryParams }}
+  query_params =
+      rest_internal::TrimEmptyQueryParameters(std::move(query_params));
+    {{- end }}
+  return rest_internal::{{ .Codec.RestVerb }}<{{ .Codec.ResponseType }}>(
+      *service_, rest_context, {{ .Codec.RestRequestResource }}, false,
+      *std::move(path), std::move(query_params));
+}
+  {{- end }}
+{{- end }}
+{{- range .Codec.RestAsyncMethods }}
+  {{- if .Codec.ReturnsEmpty }}
+
+future<Status>
+Default{{ $.Codec.ClassPrefix }}RestStub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  promise<StatusOr<google::protobuf::Empty>> p;
+  future<StatusOr<google::protobuf::Empty>> f = p.get_future();
+  std::thread t{
+      [](auto p, auto service, auto request, auto rest_context, auto options) {
+        StatusOr<std::string> path = rest_internal::EncodePath(
+    {{- range .Codec.RestPathSegments }}
+      {{- if .IsAPIVersion }}
+            rest_internal::DetermineApiVersion("{{ .Literal }}", *options){{- if not .IsLast }},{{- end }}
+      {{- else if .IsMultiSegment }}
+            rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+      {{- else if .IsField }}
+            {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+      {{- else if .IsVerb }}
+            rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+      {{- else }}
+            "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+      {{- end }}
+    {{- end }}
+        );
+        if (!path) {
+          p.set_value(std::move(path).status());
+          return;
+        }
+        std::vector<std::pair<std::string, std::string>> query_params;
+    {{- range .Codec.RestQueryParams }}
+      {{- if .CheckPresence }}
+        {{- if .IsString }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? {{ .CppExpr }} : "")});
+        {{- else if .IsBool }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? ({{ .CppExpr }} ? "1" : "0") : "")});
+        {{- else }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? std::to_string({{ .CppExpr }}) : "")});
+        {{- end }}
+      {{- else }}
+        {{- if .IsString }}
+        query_params.push_back({"{{ .WireName }}", {{ .CppExpr }}});
+        {{- else if .IsBool }}
+        query_params.push_back({"{{ .WireName }}", ({{ .CppExpr }} ? "1" : "0")});
+        {{- else }}
+        query_params.push_back({"{{ .WireName }}", std::to_string({{ .CppExpr }})});
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if .Codec.HasRestQueryParams }}
+        query_params =
+            rest_internal::TrimEmptyQueryParameters(std::move(query_params));
+    {{- end }}
+        p.set_value(rest_internal::{{ .Codec.RestVerb }}<google::protobuf::Empty>(
+            *service, *rest_context, {{ .Codec.RestRequestResource }}, false,
+            *std::move(path), std::move(query_params)));
+      },
+      std::move(p),
+      service_,
+      request,
+      std::move(rest_context),
+      std::move(options)};
+  return f.then([t = std::move(t), cq](auto f) mutable {
+    cq.RunAsync([t = std::move(t)]() mutable { t.join(); });
+    return f.get().status();
+  });
+}
+  {{- else }}
+
+future<StatusOr<{{ .Codec.ResponseType }}>>
+Default{{ $.Codec.ClassPrefix }}RestStub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  promise<StatusOr<{{ .Codec.ResponseType }}>> p;
+  future<StatusOr<{{ .Codec.ResponseType }}>> f = p.get_future();
+  std::thread t{
+      [](auto p, auto service, auto request, auto rest_context, auto options) {
+        StatusOr<std::string> path = rest_internal::EncodePath(
+    {{- range .Codec.RestPathSegments }}
+      {{- if .IsAPIVersion }}
+            rest_internal::DetermineApiVersion("{{ .Literal }}", *options){{- if not .IsLast }},{{- end }}
+      {{- else if .IsMultiSegment }}
+            rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+      {{- else if .IsField }}
+            {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+      {{- else if .IsVerb }}
+            rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+      {{- else }}
+            "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+      {{- end }}
+    {{- end }}
+        );
+        if (!path) {
+          p.set_value(std::move(path).status());
+          return;
+        }
+        std::vector<std::pair<std::string, std::string>> query_params;
+    {{- range .Codec.RestQueryParams }}
+      {{- if .CheckPresence }}
+        {{- if .IsString }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? {{ .CppExpr }} : "")});
+        {{- else if .IsBool }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? ({{ .CppExpr }} ? "1" : "0") : "")});
+        {{- else }}
+        query_params.push_back({"{{ .WireName }}", ({{ .PresenceExpr }} ? std::to_string({{ .CppExpr }}) : "")});
+        {{- end }}
+      {{- else }}
+        {{- if .IsString }}
+        query_params.push_back({"{{ .WireName }}", {{ .CppExpr }}});
+        {{- else if .IsBool }}
+        query_params.push_back({"{{ .WireName }}", ({{ .CppExpr }} ? "1" : "0")});
+        {{- else }}
+        query_params.push_back({"{{ .WireName }}", std::to_string({{ .CppExpr }})});
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if .Codec.HasRestQueryParams }}
+        query_params =
+            rest_internal::TrimEmptyQueryParameters(std::move(query_params));
+    {{- end }}
+        p.set_value(rest_internal::{{ .Codec.RestVerb }}<{{ .Codec.ResponseType }}>(
+            *service, *rest_context, {{ .Codec.RestRequestResource }}, false,
+            *std::move(path), std::move(query_params)));
+      },
+      std::move(p),
+      service_,
+      request,
+      std::move(rest_context),
+      std::move(options)};
+  return f.then([t = std::move(t), cq](auto f) mutable {
+    cq.RunAsync([t = std::move(t)]() mutable { t.join(); });
+    return f.get();
+  });
+}
+  {{- end }}
+{{- end }}
+{{- if .Codec.HasAnyLRO }}
+
+future<StatusOr<{{ .Codec.LROOperationType }}>>
+Default{{ .Codec.ClassPrefix }}RestStub::AsyncGetOperation(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.LROGetOperationRequestType }} const& request) {
+  promise<StatusOr<{{ .Codec.LROOperationType }}>> p;
+  future<StatusOr<{{ .Codec.LROOperationType }}>> f = p.get_future();
+  std::thread t{
+      [](auto p, auto operations, auto request, auto rest_context,
+         auto options) {
+        StatusOr<std::string> path = rest_internal::EncodePath(
+  {{- range .Codec.LROGetOperationPathSegments }}
+    {{- if .IsAPIVersion }}
+            rest_internal::DetermineApiVersion("{{ .Literal }}", *options){{- if not .IsLast }},{{- end }}
+    {{- else if .IsMultiSegment }}
+            rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+    {{- else if .IsField }}
+            {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+    {{- else if .IsVerb }}
+            rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+    {{- else }}
+            "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+    {{- end }}
+  {{- end }}
+        );
+        if (!path) {
+          p.set_value(std::move(path).status());
+          return;
+        }
+        p.set_value(rest_internal::Get<{{ .Codec.LROOperationType }}>(
+            *operations, *rest_context, request, false, *std::move(path)));
+      },
+      std::move(p),
+      operations_,
+      request,
+      std::move(rest_context),
+      std::move(options)};
+  return f.then([t = std::move(t), cq](auto f) mutable {
+    cq.RunAsync([t = std::move(t)]() mutable { t.join(); });
+    return f.get();
+  });
+}
+
+future<Status> Default{{ .Codec.ClassPrefix }}RestStub::AsyncCancelOperation(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.LROCancelOperationRequestType }} const& request) {
+  promise<StatusOr<google::protobuf::Empty>> p;
+  future<StatusOr<google::protobuf::Empty>> f = p.get_future();
+  std::thread t{
+      [](auto p, auto operations, auto request, auto rest_context,
+         auto options) {
+        StatusOr<std::string> path = rest_internal::EncodePath(
+  {{- range .Codec.LROCancelOperationPathSegments }}
+    {{- if .IsAPIVersion }}
+            rest_internal::DetermineApiVersion("{{ .Literal }}", *options){{- if not .IsLast }},{{- end }}
+    {{- else if .IsMultiSegment }}
+            rest_internal::PathPiece::MultiSegment({{ .FieldAccessor }}){{- if not .IsLast }},{{- end }}
+    {{- else if .IsField }}
+            {{ .FieldAccessor }}{{- if not .IsLast }},{{- end }}
+    {{- else if .IsVerb }}
+            rest_internal::PathPiece::Verb("{{ .Literal }}"){{- if not .IsLast }},{{- end }}
+    {{- else }}
+            "{{ .Literal }}"{{- if not .IsLast }},{{- end }}
+    {{- end }}
+  {{- end }}
+        );
+        if (!path) {
+          p.set_value(std::move(path).status());
+          return;
+        }
+        p.set_value(rest_internal::Post<google::protobuf::Empty>(
+            *operations, *rest_context, request, false, *std::move(path)));
+      },
+      std::move(p),
+      operations_,
+      request,
+      std::move(rest_context),
+      std::move(options)};
+  return f.then([t = std::move(t), cq](auto f) mutable {
+    cq.RunAsync([t = std::move(t)]() mutable { t.join(); });
+    return f.get().status();
+  });
+}
+{{- end }}
+
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}

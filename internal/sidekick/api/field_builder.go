@@ -39,8 +39,10 @@ type FieldBuilder struct {
 	messageType         *Message
 	enumType            *Enum
 	mapType             *Map
-	resourceReference   *ResourceReference
-	resourceNamePattern *ResourceNamePattern
+	resourceReference      *ResourceReference
+	resourceNamePattern    *ResourceNamePattern
+	operationRequestField  string
+	operationResponseField string
 }
 
 // NewFieldBuilder creates a new [FieldBuilder].
@@ -73,8 +75,10 @@ func NewFieldBuilderFrom(f *Field) *FieldBuilder {
 		messageType:         f.messageType,
 		enumType:            f.enumType,
 		mapType:             f.mapType,
-		resourceReference:   f.resourceReference,
-		resourceNamePattern: f.resourceNamePattern,
+		resourceReference:      f.resourceReference,
+		resourceNamePattern:    f.resourceNamePattern,
+		operationRequestField:  f.operationRequestField,
+		operationResponseField: f.operationResponseField,
 	}
 }
 
@@ -216,31 +220,45 @@ func (b *FieldBuilder) WithResourceNamePattern(resourceNamePattern *ResourceName
 	return b
 }
 
+// WithOperationRequestField sets the `google.cloud.operation_request_field` annotation value.
+func (b *FieldBuilder) WithOperationRequestField(field string) *FieldBuilder {
+	b.operationRequestField = field
+	return b
+}
+
+// WithOperationResponseField sets the `google.cloud.operation_response_field` annotation value.
+func (b *FieldBuilder) WithOperationResponseField(field string) *FieldBuilder {
+	b.operationResponseField = field
+	return b
+}
+
 // Build returns the constructed [Field].
 func (b *FieldBuilder) Build() *Field {
 	return &Field{
-		documentation:       b.documentation,
-		name:                b.name,
-		id:                  b.id,
-		typez:               b.typez,
-		typezID:             b.typezID,
-		jsonName:            b.jsonName,
-		optional:            b.optional,
-		proto2Optional:      b.proto2Optional,
-		repeated:            b.repeated,
-		mapz:                b.mapz,
-		deprecated:          b.deprecated,
-		isOneOf:             b.isOneOf,
-		recursive:           b.recursive,
-		skipProtoConversion: b.skipProtoConversion,
-		autoPopulated:       b.autoPopulated,
-		behavior:            b.behavior,
-		group:               b.group,
-		parent:              b.parent,
-		messageType:         b.messageType,
-		enumType:            b.enumType,
-		mapType:             b.mapType,
-		resourceReference:   b.resourceReference,
-		resourceNamePattern: b.resourceNamePattern,
+		documentation:          b.documentation,
+		name:                   b.name,
+		id:                     b.id,
+		typez:                  b.typez,
+		typezID:                b.typezID,
+		jsonName:               b.jsonName,
+		optional:               b.optional,
+		proto2Optional:         b.proto2Optional,
+		repeated:               b.repeated,
+		mapz:                   b.mapz,
+		deprecated:             b.deprecated,
+		isOneOf:                b.isOneOf,
+		recursive:              b.recursive,
+		skipProtoConversion:    b.skipProtoConversion,
+		autoPopulated:          b.autoPopulated,
+		behavior:               b.behavior,
+		group:                  b.group,
+		parent:                 b.parent,
+		messageType:            b.messageType,
+		enumType:               b.enumType,
+		mapType:                b.mapType,
+		resourceReference:      b.resourceReference,
+		resourceNamePattern:    b.resourceNamePattern,
+		operationRequestField:  b.operationRequestField,
+		operationResponseField: b.operationResponseField,
 	}
 }

@@ -303,7 +303,7 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 		comments := fileComments[f]
 		for i, m := range f.MessageType {
 			mFQN := fFQN + "." + m.GetName()
-			if _, err := processMessage(result, m, mFQN, f.GetPackage(), isProto2(f), nil, comments, []int32{fileDescriptorMessageType, int32(i)}); err != nil {
+			if _, err := processMessage(result, m, mFQN, f.GetPackage(), f.GetName(), isProto2(f), nil, comments, []int32{fileDescriptorMessageType, int32(i)}); err != nil {
 				return nil, err
 			}
 		}
@@ -352,7 +352,7 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 		fFQN := "." + f.GetPackage()
 		for _, mixinProto := range f.Service {
 			sFQN := fFQN + "." + mixinProto.GetName()
-			mixin := processService(result, mixinProto, sFQN, f.GetPackage(), "", nil)
+			mixin := processService(result, mixinProto, sFQN, f.GetPackage(), f.GetName(), "", nil)
 			apiVersion := parseAPIVersion(sFQN, mixinProto.GetOptions())
 			for _, m := range mixinProto.Method {
 				originalFQN := sFQN + "." + m.GetName()
@@ -441,7 +441,7 @@ func makeAPIForProtobuf(serviceConfig *serviceconfig.Service, req *pluginpb.Code
 				}
 				methods = append(methods, method)
 			}
-			service := processService(result, s, sFQN, f.GetPackage(), lookupComment(comments, sPath), methods)
+			service := processService(result, s, sFQN, f.GetPackage(), f.GetName(), lookupComment(comments, sPath), methods)
 			fileServices = append(fileServices, service)
 		}
 		result.Services = append(result.Services, fileServices...)
@@ -565,11 +565,14 @@ func normalizeTypes(model *api.API, in *descriptorpb.FieldDescriptorProto, isOne
 	}
 }
 
-func processService(model *api.API, s *descriptorpb.ServiceDescriptorProto, sFQN, packagez, doc string, methods []*api.Method) *api.Service {
+func processService(model *api.API, s *descriptorpb.ServiceDescriptorProto, sFQN, packagez, sourceFile, doc string, methods []*api.Method) *api.Service {
 	service := api.NewServiceBuilder().
 		WithName(s.GetName()).
 		WithID(sFQN).
 		WithPackage(packagez).
+		WithSourceFile(sourceFile).
+		WithAPIVersion(parseAPIVersion(sFQN, s.GetOptions())).
+		WithOAuthScopes(parseOAuthScopes(s.GetOptions())...).
 		WithDocumentation(doc).
 		WithDefaultHost(parseDefaultHost(s.GetOptions())).
 		WithDeprecated(s.GetOptions().GetDeprecated()).
@@ -621,6 +624,8 @@ func buildProtobufMethod(model *api.API, m *descriptorpb.MethodDescriptorProto, 
 		WithClientSideStreaming(m.GetClientStreaming()).
 		WithServerSideStreaming(m.GetServerStreaming()).
 		WithOperationInfo(parseOperationInfo(packagez, m)).
+		WithOperationService(parseOperationService(m)).
+		WithOperationPollingMethod(parseOperationPollingMethod(m)).
 		WithRouting(routing).
 		WithReturnsEmpty(outputTypeID == ".google.protobuf.Empty").
 		WithSourceServiceID(serviceID).
@@ -636,12 +641,13 @@ func isProto2(f *descriptorpb.FileDescriptorProto) bool {
 	return f.GetSyntax() == "" || f.GetSyntax() == "proto2"
 }
 
-func processMessage(model *api.API, m *descriptorpb.DescriptorProto, mFQN, packagez string, proto2 bool, parent *api.Message, comments map[string]string, pathPrefix []int32) (*api.Message, error) {
+func processMessage(model *api.API, m *descriptorpb.DescriptorProto, mFQN, packagez, sourceFile string, proto2 bool, parent *api.Message, comments map[string]string, pathPrefix []int32) (*api.Message, error) {
 	mb := api.NewMessageBuilder().
 		WithName(m.GetName()).
 		WithID(mFQN).
 		WithParent(parent).
 		WithPackage(packagez).
+		WithSourceFile(sourceFile).
 		WithDocumentation(lookupComment(comments, pathPrefix)).
 		WithDeprecated(m.GetOptions().GetDeprecated())
 	message := mb.Build()
@@ -661,7 +667,7 @@ func processMessage(model *api.API, m *descriptorpb.DescriptorProto, mFQN, packa
 				}
 				continue
 			}
-			nmsg, err := processMessage(model, nm, nmFQN, packagez, proto2, message, comments, append(pathPrefix, messageDescriptorNestedType, int32(i)))
+			nmsg, err := processMessage(model, nm, nmFQN, packagez, sourceFile, proto2, message, comments, append(pathPrefix, messageDescriptorNestedType, int32(i)))
 			if err != nil {
 				return nil, err
 			}
@@ -715,7 +721,9 @@ func processField(model *api.API, mf *descriptorpb.FieldDescriptorProto, mFQN st
 		WithOptional(isProtoOptional).
 		WithIsOneOf(isOneOf).
 		WithAutoPopulated(protobufIsAutoPopulated(mf)).
-		WithBehavior(protobufFieldBehavior(mf)...)
+		WithBehavior(protobufFieldBehavior(mf)...).
+		WithOperationRequestField(parseOperationRequestField(mf)).
+		WithOperationResponseField(parseOperationResponseField(mf))
 	if err := processResourceReference(mf, fieldID, fb); err != nil {
 		return nil, err
 	}

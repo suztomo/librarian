@@ -109,6 +109,24 @@ func (b *ServiceBuilder) WithPackage(pkg string) *ServiceBuilder {
 	return b
 }
 
+// WithSourceFile sets the source proto file defining this service.
+func (b *ServiceBuilder) WithSourceFile(sourceFile string) *ServiceBuilder {
+	b.s.sourceFile = sourceFile
+	return b
+}
+
+// WithAPIVersion sets the `google.api.api_version` value for the service.
+func (b *ServiceBuilder) WithAPIVersion(apiVersion string) *ServiceBuilder {
+	b.s.apiVersion = apiVersion
+	return b
+}
+
+// WithOAuthScopes sets the OAuth scopes for the service.
+func (b *ServiceBuilder) WithOAuthScopes(scopes ...string) *ServiceBuilder {
+	b.s.oauthScopes = scopes
+	return b
+}
+
 // WithModel sets the model this service belongs to.
 func (b *ServiceBuilder) WithModel(model *API) *ServiceBuilder {
 	b.s.model = model

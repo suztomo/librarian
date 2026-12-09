@@ -1,0 +1,135 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.ConnectionCCIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.Namespace }}
+
+{{ .Codec.ClassPrefix }}Connection::~{{ .Codec.ClassPrefix }}Connection() = default;
+{{- $classPrefix := .Codec.ClassPrefix }}
+{{- range .Codec.Methods }}
+  {{- "\n" }}
+  {{- if .Codec.IsPagination }}
+{{ .Codec.PaginationRangeType }}
+{{ $classPrefix }}Connection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }}) {  // NOLINT(performance-unnecessary-value-param)
+  return google::cloud::internal::MakeUnimplementedPaginationRange<
+      {{ .Codec.PaginationRangeType }}>();
+}
+  {{- else if .Codec.IsAnyLRO }}
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}Connection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const&) {
+  return google::cloud::make_ready_future<
+      StatusOr<{{ .Codec.LROResultType }}>>(
+      Status(StatusCode::kUnimplemented, "not implemented"));
+}
+
+StatusOr<{{ .Codec.LROOperationType }}>
+{{ $classPrefix }}Connection::{{ .Codec.Name }}(
+    NoAwaitTag, {{ .Codec.RequestType }} const&) {
+  return StatusOr<{{ .Codec.LROOperationType }}>(
+      Status(StatusCode::kUnimplemented, "not implemented"));
+}
+
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}Connection::{{ .Codec.Name }}(
+    {{ .Codec.LROOperationType }} const&) {
+  return google::cloud::make_ready_future<
+      StatusOr<{{ .Codec.LROResultType }}>>(
+      Status(StatusCode::kUnimplemented, "not implemented"));
+}
+  {{- else if .Codec.IsStreamingRead }}
+StreamRange<{{ .Codec.ResponseType }}>
+{{ $classPrefix }}Connection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const&) {
+  return google::cloud::internal::MakeStreamRange<{{ .Codec.ResponseType }}>(
+      []() -> absl::variant<Status, {{ .Codec.ResponseType }}> {
+        return Status(StatusCode::kUnimplemented, "not implemented");
+      });
+}
+  {{- else if .Codec.IsBidiStreaming }}
+std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Connection::Async{{ .Codec.Name }}() {
+  return std::make_unique<
+      ::google::cloud::internal::AsyncStreamingReadWriteRpcError<
+          {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>(
+      Status(StatusCode::kUnimplemented, "not implemented"));
+}
+  {{- else if not .Codec.IsStreamingWrite }}
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}Connection::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const&) {
+  return Status(StatusCode::kUnimplemented, "not implemented");
+}
+  {{- end }}
+{{- end }}
+{{- if .Codec.GenerateGrpcTransport }}
+  {{- if .Codec.HasLocationOverload }}
+
+std::shared_ptr<{{ .Codec.ClassPrefix }}Connection>
+Make{{ .Codec.ClassPrefix }}Connection(std::string const& location,
+                                       Options options) {
+  internal::CheckExpectedOptions<CommonOptionList, GrpcOptionList,
+                                 UnifiedCredentialsOptionList,
+                                 {{ .Codec.ClassPrefix }}PolicyOptionList>(
+      options, __func__);
+  options = {{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}DefaultOptions(
+      location, std::move(options));
+  auto background = internal::MakeBackgroundThreadsFactory(options)();
+  auto auth = internal::CreateAuthenticationStrategy(background->cq(), options);
+  auto stub = {{ .Codec.InternalNamespace }}::CreateDefault{{ .Codec.ClassPrefix }}Stub(
+      std::move(auth), options);
+  return {{ .Codec.InternalNamespace }}::Make{{ .Codec.ClassPrefix }}TracingConnection(
+      std::make_shared<
+          {{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}ConnectionImpl>(
+          std::move(background), std::move(stub), std::move(options)));
+}
+    {{- if .Codec.HasNoLocationOverload }}
+
+std::shared_ptr<{{ .Codec.ClassPrefix }}Connection>
+Make{{ .Codec.ClassPrefix }}Connection(Options options) {
+  return Make{{ .Codec.ClassPrefix }}Connection(std::string{},
+                                                std::move(options));
+}
+    {{- end }}
+  {{- else }}
+
+std::shared_ptr<{{ .Codec.ClassPrefix }}Connection>
+Make{{ .Codec.ClassPrefix }}Connection(Options options) {
+  internal::CheckExpectedOptions<CommonOptionList, GrpcOptionList,
+                                 UnifiedCredentialsOptionList,
+                                 {{ .Codec.ClassPrefix }}PolicyOptionList>(
+      options, __func__);
+  options = {{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}DefaultOptions(
+      std::move(options));
+  auto background = internal::MakeBackgroundThreadsFactory(options)();
+  auto auth = internal::CreateAuthenticationStrategy(background->cq(), options);
+  auto stub = {{ .Codec.InternalNamespace }}::CreateDefault{{ .Codec.ClassPrefix }}Stub(
+      std::move(auth), options);
+  return {{ .Codec.InternalNamespace }}::Make{{ .Codec.ClassPrefix }}TracingConnection(
+      std::make_shared<
+          {{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}ConnectionImpl>(
+          std::move(background), std::move(stub), std::move(options)));
+}
+  {{- end }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.Namespace }}

@@ -20,6 +20,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/googleapis/librarian/internal/sidekick/api"
 	"github.com/googleapis/librarian/internal/sidekick/api/apitest"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 func TestProcessRule_HttpBodyWildcard(t *testing.T) {
@@ -114,5 +116,89 @@ func TestProcessRule_HttpBodyWildcard(t *testing.T) {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestParseOAuthScopes(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{
+			name: "empty",
+			raw:  "",
+			want: nil,
+		},
+		{
+			name: "single scope",
+			raw:  "https://www.googleapis.com/auth/cloud-platform",
+			want: []string{"https://www.googleapis.com/auth/cloud-platform"},
+		},
+		{
+			name: "multiple scopes with whitespace",
+			raw:  "https://www.googleapis.com/auth/cloud-platform, https://www.googleapis.com/auth/compute ,",
+			want: []string{
+				"https://www.googleapis.com/auth/cloud-platform",
+				"https://www.googleapis.com/auth/compute",
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			opts := &descriptorpb.ServiceOptions{}
+			if test.raw != "" {
+				proto.SetExtension(opts, eOauthScopes, test.raw)
+			}
+			got := parseOAuthScopes(opts)
+			if diff := cmp.Diff(test.want, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestParseExtendedOperationsAnnotations(t *testing.T) {
+	methodOpts := &descriptorpb.MethodOptions{}
+	proto.SetExtension(methodOpts, eOperationService, "RegionOperations")
+	proto.SetExtension(methodOpts, eOperationPollingMethod, true)
+	method := &descriptorpb.MethodDescriptorProto{
+		Name:    proto.String("DeleteAddress"),
+		Options: methodOpts,
+	}
+	if got, want := parseOperationService(method), "RegionOperations"; got != want {
+		t.Errorf("parseOperationService = %q, want %q", got, want)
+	}
+	if got := parseOperationPollingMethod(method); !got {
+		t.Errorf("parseOperationPollingMethod = %v, want true", got)
+	}
+
+	emptyMethod := &descriptorpb.MethodDescriptorProto{Name: proto.String("GetAddress")}
+	if got := parseOperationService(emptyMethod); got != "" {
+		t.Errorf("parseOperationService(empty) = %q, want empty", got)
+	}
+	if got := parseOperationPollingMethod(emptyMethod); got {
+		t.Errorf("parseOperationPollingMethod(empty) = %v, want false", got)
+	}
+
+	fieldOpts := &descriptorpb.FieldOptions{}
+	proto.SetExtension(fieldOpts, eOperationRequestField, "project")
+	proto.SetExtension(fieldOpts, eOperationResponseField, "name")
+	field := &descriptorpb.FieldDescriptorProto{
+		Name:    proto.String("project"),
+		Options: fieldOpts,
+	}
+	if got, want := parseOperationRequestField(field), "project"; got != want {
+		t.Errorf("parseOperationRequestField = %q, want %q", got, want)
+	}
+	if got, want := parseOperationResponseField(field), "name"; got != want {
+		t.Errorf("parseOperationResponseField = %q, want %q", got, want)
+	}
+
+	emptyField := &descriptorpb.FieldDescriptorProto{Name: proto.String("other")}
+	if got := parseOperationRequestField(emptyField); got != "" {
+		t.Errorf("parseOperationRequestField(empty) = %q, want empty", got)
+	}
+	if got := parseOperationResponseField(emptyField); got != "" {
+		t.Errorf("parseOperationResponseField(empty) = %q, want empty", got)
 	}
 }

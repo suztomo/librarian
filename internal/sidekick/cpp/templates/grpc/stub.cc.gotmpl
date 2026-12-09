@@ -1,0 +1,273 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.StubCCIncludes }}
+#include {{ . }}
+{{- end }}
+
+// Must be included last.
+#include "google/cloud/ports_def.inc"
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+{{- $classPrefix := .Codec.ClassPrefix }}
+{{- $internalNs := .Codec.InternalNamespace }}
+
+{{ .Codec.ClassPrefix }}Stub::~{{ .Codec.ClassPrefix }}Stub() = default;
+{{- range .Codec.Methods }}
+  {{- if .Codec.IsGRPCLRO }}
+
+future<StatusOr<google::longrunning::Operation>>
+Default{{ $classPrefix }}Stub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions,
+    {{ .Codec.RequestType }} const& request) {
+  return internal::MakeUnaryRpcImpl<{{ .Codec.RequestType }},
+                                    google::longrunning::Operation>(
+      cq,
+      [this](grpc::ClientContext* context,
+             {{ .Codec.RequestType }} const& request,
+             grpc::CompletionQueue* cq) {
+        return {{ .Codec.MixinStubField }}->Async{{ .Codec.ProtoName }}(
+            context, request, cq);
+      },
+      request, std::move(context));
+}
+
+StatusOr<google::longrunning::Operation>
+Default{{ $classPrefix }}Stub::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options,
+    {{ .Codec.RequestType }} const& request) {
+  google::longrunning::Operation response;
+  auto status = {{ .Codec.MixinStubField }}->{{ .Codec.ProtoName }}(
+      &context, request, &response);
+  if (!status.ok()) {
+    return google::cloud::MakeStatusFromRpcError(status);
+  }
+  return response;
+}
+  {{- else if .Codec.IsStreamingRead }}
+
+std::unique_ptr<google::cloud::internal::StreamingReadRpc<
+    {{ .Codec.ResponseType }}>>
+Default{{ $classPrefix }}Stub::{{ .Codec.Name }}(
+    std::shared_ptr<grpc::ClientContext> context, Options const&,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext>{{- end }}) {
+  auto stream = {{ .Codec.MixinStubField }}->{{ .Codec.ProtoName }}(
+      context.get(), request);
+  return std::make_unique<google::cloud::internal::StreamingReadRpcImpl<
+      {{ .Codec.ResponseType }}>>(std::move(context), std::move(stream));
+}
+  {{- else if .Codec.IsStreamingWrite }}
+
+std::unique_ptr<::google::cloud::internal::StreamingWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+Default{{ $classPrefix }}Stub::{{ .Codec.Name }}(
+    std::shared_ptr<grpc::ClientContext> context, Options const&) {
+  auto response = std::make_unique<{{ .Codec.ResponseType }}>();
+  auto stream = {{ .Codec.MixinStubField }}->{{ .Codec.ProtoName }}(
+      context.get(), response.get());
+  return std::make_unique<::google::cloud::internal::StreamingWriteRpcImpl<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>(
+      std::move(context), std::move(response), std::move(stream));
+}
+  {{- else if .Codec.IsBidiStreaming }}
+
+std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+Default{{ $classPrefix }}Stub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options) {
+  return google::cloud::internal::MakeStreamingReadWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>(
+      cq, std::move(context), std::move(options),
+      [this](grpc::ClientContext* context, grpc::CompletionQueue* cq) {
+        return {{ .Codec.MixinStubField }}->PrepareAsync{{ .Codec.ProtoName }}(
+            context, cq);
+      });
+}
+  {{- else if .Codec.ReturnsEmpty }}
+
+Status Default{{ $classPrefix }}Stub::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options const&,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    {{ $internalNs }}::OperationContext&{{- end }}) {
+  google::protobuf::Empty response;
+  auto status = {{ .Codec.MixinStubField }}->{{ .Codec.ProtoName }}(
+      &context, request, &response);
+  if (!status.ok()) {
+    return google::cloud::MakeStatusFromRpcError(status);
+  }
+  return google::cloud::Status();
+}
+  {{- else }}
+
+{{ .Codec.StubReturnType }}
+Default{{ $classPrefix }}Stub::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options const&,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    {{ $internalNs }}::OperationContext&{{- end }}) {
+  {{ .Codec.ResponseType }} response;
+  auto status = {{ .Codec.MixinStubField }}->{{ .Codec.ProtoName }}(
+      &context, request, &response);
+  if (!status.ok()) {
+    return google::cloud::MakeStatusFromRpcError(status);
+  }
+  return response;
+}
+  {{- end }}
+{{- end }}
+{{- range .Codec.AsyncMethods }}
+  {{- if .Codec.IsAsyncStreamingRead }}
+
+std::unique_ptr<::google::cloud::internal::AsyncStreamingReadRpc<
+    {{ .Codec.ResponseType }}>>
+Default{{ $classPrefix }}Stub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  return google::cloud::internal::MakeStreamingReadRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>(
+      cq, std::move(context), std::move(options), request,
+      [this](grpc::ClientContext* context,
+             {{ .Codec.RequestType }} const& request,
+             grpc::CompletionQueue* cq) {
+        return {{ .Codec.MixinStubField }}->PrepareAsync{{ .Codec.ProtoName }}(
+            context, request, cq);
+      });
+}
+  {{- else if .Codec.IsAsyncStreamingWrite }}
+
+std::unique_ptr<::google::cloud::internal::AsyncStreamingWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+Default{{ $classPrefix }}Stub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options) {
+  return google::cloud::internal::MakeStreamingWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>(
+      cq, std::move(context), std::move(options),
+      [this](grpc::ClientContext* context,
+             {{ .Codec.ResponseType }}* response,
+             grpc::CompletionQueue* cq) {
+        return {{ .Codec.MixinStubField }}->PrepareAsync{{ .Codec.ProtoName }}(
+            context, response, cq);
+      });
+}
+  {{- else if not .Codec.IsBidiStreaming }}
+    {{- if not .Codec.IsGRPCLRO }}
+      {{- if .Codec.ReturnsEmpty }}
+
+future<Status> Default{{ $classPrefix }}Stub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
+    google::cloud::internal::ImmutableOptions,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext>{{- end }}) {
+  return internal::MakeUnaryRpcImpl<{{ .Codec.RequestType }},
+                                    google::protobuf::Empty>(
+             cq,
+             [this](grpc::ClientContext* context,
+                    {{ .Codec.RequestType }} const& request,
+                    grpc::CompletionQueue* cq) {
+               return {{ .Codec.MixinStubField }}->Async{{ .Codec.ProtoName }}(
+                   context, request, cq);
+             },
+             request, std::move(context))
+      .then([](future<StatusOr<google::protobuf::Empty>> f) {
+        return f.get().status();
+      });
+}
+      {{- else }}
+
+{{ .Codec.AsyncReturnType }}
+Default{{ $classPrefix }}Stub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
+    google::cloud::internal::ImmutableOptions,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext>{{- end }}) {
+  return internal::MakeUnaryRpcImpl<{{ .Codec.RequestType }},
+                                    {{ .Codec.ResponseType }}>(
+      cq,
+      [this](grpc::ClientContext* context,
+             {{ .Codec.RequestType }} const& request,
+             grpc::CompletionQueue* cq) {
+        return {{ .Codec.MixinStubField }}->Async{{ .Codec.ProtoName }}(
+            context, request, cq);
+      },
+      request, std::move(context));
+}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if .Codec.HasGRPCLRO }}
+
+future<StatusOr<google::longrunning::Operation>>
+Default{{ .Codec.ClassPrefix }}Stub::AsyncGetOperation(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
+    google::cloud::internal::ImmutableOptions,
+    google::longrunning::GetOperationRequest const& request) {
+  return internal::MakeUnaryRpcImpl<google::longrunning::GetOperationRequest,
+                                    google::longrunning::Operation>(
+      cq,
+      [this](grpc::ClientContext* context,
+             google::longrunning::GetOperationRequest const& request,
+             grpc::CompletionQueue* cq) {
+        return operations_stub_->AsyncGetOperation(context, request, cq);
+      },
+      request, std::move(context));
+}
+
+future<Status> Default{{ .Codec.ClassPrefix }}Stub::AsyncCancelOperation(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
+    google::cloud::internal::ImmutableOptions,
+    google::longrunning::CancelOperationRequest const& request) {
+  return internal::MakeUnaryRpcImpl<google::longrunning::CancelOperationRequest,
+                                    google::protobuf::Empty>(
+             cq,
+             [this](grpc::ClientContext* context,
+                    google::longrunning::CancelOperationRequest const& request,
+                    grpc::CompletionQueue* cq) {
+               return operations_stub_->AsyncCancelOperation(context, request,
+                                                             cq);
+             },
+             request, std::move(context))
+      .then([](future<StatusOr<google::protobuf::Empty>> f) {
+        return f.get().status();
+      });
+}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}
+
+#include "google/cloud/ports_undef.inc"

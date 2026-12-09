@@ -1,0 +1,206 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.RestMetadataCCIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+
+{{ .Codec.ClassPrefix }}RestMetadata::{{ .Codec.ClassPrefix }}RestMetadata(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}RestStub> child,
+    std::string api_client_header)
+    : child_(std::move(child)),
+      api_client_header_(
+          api_client_header.empty()
+              ? google::cloud::internal::GeneratedLibClientHeader()
+              : std::move(api_client_header)) {}
+{{- range .Codec.RestMethods }}
+  {{- if .Codec.IsAnyLRO }}
+
+future<StatusOr<{{ .Codec.ResponseType }}>>
+{{ $.Codec.ClassPrefix }}RestMetadata::Async{{ .Codec.Name }}(
+    CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+    {{- if .Codec.HasExplicitRouting }}
+      {{- $method := .Codec }}
+  std::vector<std::string> params;
+  params.reserve({{ .Codec.ExplicitRoutingParamCount }});
+      {{- range .Codec.RoutingParams }}
+        {{- if .HasPatterns }}
+  static auto* {{ .Key }}_matcher = [] {
+    return new google::cloud::internal::RoutingMatcher<{{ $method.RequestType }}>{
+        "{{ .Key }}=", {
+        {{- range .Patterns }}
+        {[]({{ $method.RequestType }} const& request) -> std::string const& {
+          return {{ .FieldAccessor }};
+        },
+        {{- if .Regex }}
+        std::regex{"{{ .Regex }}", std::regex::optimize}},
+        {{- else }}
+        std::nullopt},
+        {{- end }}
+        {{- end }}
+        }};
+  }();
+  {{ .Key }}_matcher->AppendParam(request, params);
+        {{- else }}
+  if (!{{ .FieldAccessor }}.empty()) {
+    params.push_back(absl::StrCat("{{ .Key }}=", internal::UrlEncode({{ .FieldAccessor }})));
+  }
+        {{- end }}
+      {{- end }}
+  SetMetadata(*rest_context, *options, params);
+    {{- else }}
+  SetMetadata(*rest_context, *options);
+    {{- end }}
+  return child_->Async{{ .Codec.Name }}(
+      cq, std::move(rest_context), std::move(options), request);
+}
+
+StatusOr<{{ .Codec.ResponseType }}>
+{{ $.Codec.ClassPrefix }}RestMetadata::{{ .Codec.Name }}(
+    rest_internal::RestContext& rest_context, Options const& options,
+    {{ .Codec.RequestType }} const& request) {
+    {{- if .Codec.HasExplicitRouting }}
+      {{- $method := .Codec }}
+  std::vector<std::string> params;
+  params.reserve({{ .Codec.ExplicitRoutingParamCount }});
+      {{- range .Codec.RoutingParams }}
+        {{- if .HasPatterns }}
+  static auto* {{ .Key }}_matcher = [] {
+    return new google::cloud::internal::RoutingMatcher<{{ $method.RequestType }}>{
+        "{{ .Key }}=", {
+        {{- range .Patterns }}
+        {[]({{ $method.RequestType }} const& request) -> std::string const& {
+          return {{ .FieldAccessor }};
+        },
+        {{- if .Regex }}
+        std::regex{"{{ .Regex }}", std::regex::optimize}},
+        {{- else }}
+        std::nullopt},
+        {{- end }}
+        {{- end }}
+        }};
+  }();
+  {{ .Key }}_matcher->AppendParam(request, params);
+        {{- else }}
+  if (!{{ .FieldAccessor }}.empty()) {
+    params.push_back(absl::StrCat("{{ .Key }}=", internal::UrlEncode({{ .FieldAccessor }})));
+  }
+        {{- end }}
+      {{- end }}
+  SetMetadata(rest_context, options, params);
+    {{- else }}
+  SetMetadata(rest_context, options);
+    {{- end }}
+  return child_->{{ .Codec.Name }}(rest_context, options, request);
+}
+  {{- else }}
+
+{{ .Codec.StubReturnType }}
+{{ $.Codec.ClassPrefix }}RestMetadata::{{ .Codec.Name }}(
+    rest_internal::RestContext& rest_context, Options const& options,
+    {{ .Codec.RequestType }} const& request) {
+    {{- if .Codec.HasExplicitRouting }}
+      {{- $method := .Codec }}
+  std::vector<std::string> params;
+  params.reserve({{ .Codec.ExplicitRoutingParamCount }});
+      {{- range .Codec.RoutingParams }}
+        {{- if .HasPatterns }}
+  static auto* {{ .Key }}_matcher = [] {
+    return new google::cloud::internal::RoutingMatcher<{{ $method.RequestType }}>{
+        "{{ .Key }}=", {
+        {{- range .Patterns }}
+        {[]({{ $method.RequestType }} const& request) -> std::string const& {
+          return {{ .FieldAccessor }};
+        },
+        {{- if .Regex }}
+        std::regex{"{{ .Regex }}", std::regex::optimize}},
+        {{- else }}
+        std::nullopt},
+        {{- end }}
+        {{- end }}
+        }};
+  }();
+  {{ .Key }}_matcher->AppendParam(request, params);
+        {{- else }}
+  if (!{{ .FieldAccessor }}.empty()) {
+    params.push_back(absl::StrCat("{{ .Key }}=", internal::UrlEncode({{ .FieldAccessor }})));
+  }
+        {{- end }}
+      {{- end }}
+  SetMetadata(rest_context, options, params);
+    {{- else }}
+  SetMetadata(rest_context, options);
+    {{- end }}
+  return child_->{{ .Codec.Name }}(rest_context, options, request);
+}
+  {{- end }}
+{{- end }}
+{{- range .Codec.RestAsyncMethods }}
+
+future<{{ .Codec.StubReturnType }}>
+{{ $.Codec.ClassPrefix }}RestMetadata::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  SetMetadata(*rest_context, *options);
+  return child_->Async{{ .Codec.Name }}(
+      cq, std::move(rest_context), std::move(options), request);
+}
+{{- end }}
+{{- if .Codec.HasAnyLRO }}
+
+future<StatusOr<{{ .Codec.LROOperationType }}>>
+{{ .Codec.ClassPrefix }}RestMetadata::AsyncGetOperation(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.LROGetOperationRequestType }} const& request) {
+  SetMetadata(*rest_context, *options);
+  return child_->AsyncGetOperation(
+      cq, std::move(rest_context), std::move(options), request);
+}
+
+future<Status>
+{{ .Codec.ClassPrefix }}RestMetadata::AsyncCancelOperation(
+    google::cloud::CompletionQueue& cq,
+    std::unique_ptr<rest_internal::RestContext> rest_context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.LROCancelOperationRequestType }} const& request) {
+  SetMetadata(*rest_context, *options);
+  return child_->AsyncCancelOperation(
+      cq, std::move(rest_context), std::move(options), request);
+}
+{{- end }}
+
+void {{ .Codec.ClassPrefix }}RestMetadata::SetMetadata(
+    rest_internal::RestContext& rest_context, Options const& options,
+    std::vector<std::string> const& params) {
+{{- if .Codec.HasAPIVersion }}
+  rest_context.AddHeader("x-goog-api-version", "{{ .Codec.APIVersion }}");
+{{- end }}
+  google::cloud::rest_internal::SetMetadata(
+      rest_context, options, params, api_client_header_);
+}
+
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}

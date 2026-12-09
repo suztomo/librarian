@@ -1,0 +1,266 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.LoggingCCIncludes }}
+#include {{ . }}
+{{- end }}
+
+// Must be included last.
+#include "google/cloud/ports_def.inc"
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+{{- $classPrefix := .Codec.ClassPrefix }}
+{{- $internalNs := .Codec.InternalNamespace }}
+
+{{ .Codec.ClassPrefix }}Logging::{{ .Codec.ClassPrefix }}Logging(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> child,
+    TracingOptions tracing_options, std::set<std::string> const& components)
+    : child_(std::move(child)),
+      tracing_options_(std::move(tracing_options)),
+      stream_logging_(components.find("rpc-streams") != components.end()) {
+  (void)stream_logging_;
+}
+{{- range .Codec.Methods }}
+  {{- if .Codec.IsGRPCLRO }}
+
+future<StatusOr<google::longrunning::Operation>>
+{{ $classPrefix }}Logging::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  return google::cloud::internal::LogWrapper(
+      [this](google::cloud::CompletionQueue& cq,
+             std::shared_ptr<grpc::ClientContext> context,
+             google::cloud::internal::ImmutableOptions options,
+             {{ .Codec.RequestType }} const& request) {
+        return child_->Async{{ .Codec.Name }}(cq, std::move(context),
+                                              std::move(options), request);
+      },
+      cq, std::move(context), std::move(options), request, __func__,
+      tracing_options_);
+}
+
+StatusOr<google::longrunning::Operation>
+{{ $classPrefix }}Logging::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options options,
+    {{ .Codec.RequestType }} const& request) {
+  return google::cloud::internal::LogWrapper(
+      [this](grpc::ClientContext& context, Options const& options,
+             {{ .Codec.RequestType }} const& request) {
+        return child_->{{ .Codec.Name }}(context, options, request);
+      },
+      context, options, request, __func__, tracing_options_);
+}
+  {{- else if .Codec.IsStreamingRead }}
+
+std::unique_ptr<google::cloud::internal::StreamingReadRpc<
+    {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Logging::{{ .Codec.Name }}(
+    std::shared_ptr<grpc::ClientContext> context, Options const& options,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext> operation_context{{- end }}) {
+  return google::cloud::internal::LogWrapper(
+      [this{{- if .Codec.ExperimentalOperationContext }}, operation_context = std::move(operation_context){{- end }}](
+          std::shared_ptr<grpc::ClientContext> context,
+          Options const& options,
+          {{ .Codec.RequestType }} const& request) mutable
+          -> std::unique_ptr<google::cloud::internal::StreamingReadRpc<
+              {{ .Codec.ResponseType }}>> {
+        auto stream = child_->{{ .Codec.Name }}(
+            std::move(context), options, request
+            {{- if .Codec.ExperimentalOperationContext }}, std::move(operation_context){{- end }});
+        if (stream_logging_) {
+          stream =
+              std::make_unique<google::cloud::internal::StreamingReadRpcLogging<
+                  {{ .Codec.ResponseType }}>>(
+                  std::move(stream), tracing_options_,
+                  google::cloud::internal::RequestIdForLogging());
+        }
+        return stream;
+      },
+      std::move(context), options, request, __func__, tracing_options_);
+}
+  {{- else if .Codec.IsStreamingWrite }}
+
+std::unique_ptr<::google::cloud::internal::StreamingWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Logging::{{ .Codec.Name }}(
+    std::shared_ptr<grpc::ClientContext> context, Options const& options) {
+  using LoggingStream = ::google::cloud::internal::StreamingWriteRpcLogging<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>;
+  auto request_id = google::cloud::internal::RequestIdForLogging();
+  GCP_LOG(DEBUG) << __func__ << "(" << request_id << ")";
+  auto stream = child_->{{ .Codec.Name }}(std::move(context), options);
+  if (stream_logging_) {
+    stream = std::make_unique<LoggingStream>(
+        std::move(stream), tracing_options_, std::move(request_id));
+  }
+  return stream;
+}
+  {{- else if .Codec.IsBidiStreaming }}
+
+std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Logging::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options) {
+  using LoggingStream =
+      ::google::cloud::internal::AsyncStreamingReadWriteRpcLogging<
+          {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>;
+  auto request_id = google::cloud::internal::RequestIdForLogging();
+  GCP_LOG(DEBUG) << __func__ << "(" << request_id << ")";
+  auto stream = child_->Async{{ .Codec.Name }}(cq, std::move(context),
+                                               std::move(options));
+  if (stream_logging_) {
+    stream = std::make_unique<LoggingStream>(
+        std::move(stream), tracing_options_, std::move(request_id));
+  }
+  return stream;
+}
+  {{- else }}
+
+{{ .Codec.StubReturnType }}
+{{ $classPrefix }}Logging::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options const& options,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    {{ $internalNs }}::OperationContext& operation_context{{- end }}) {
+  return google::cloud::internal::LogWrapper(
+      [this{{- if .Codec.ExperimentalOperationContext }}, &operation_context{{- end }}](
+          grpc::ClientContext& context, Options const& options,
+          {{ .Codec.RequestType }} const& request) {
+        return child_->{{ .Codec.Name }}(context, options, request
+            {{- if .Codec.ExperimentalOperationContext }}, operation_context{{- end }});
+      },
+      context, options, request, __func__, tracing_options_);
+}
+  {{- end }}
+{{- end }}
+{{- range .Codec.AsyncMethods }}
+  {{- if .Codec.IsAsyncStreamingRead }}
+
+std::unique_ptr<::google::cloud::internal::AsyncStreamingReadRpc<
+    {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Logging::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  using LoggingStream = ::google::cloud::internal::AsyncStreamingReadRpcLogging<
+      {{ .Codec.ResponseType }}>;
+  auto request_id = google::cloud::internal::RequestIdForLogging();
+  GCP_LOG(DEBUG) << __func__ << "(" << request_id << ")";
+  auto stream = child_->Async{{ .Codec.Name }}(cq, std::move(context),
+                                               std::move(options), request);
+  if (stream_logging_) {
+    stream = std::make_unique<LoggingStream>(
+        std::move(stream), tracing_options_, std::move(request_id));
+  }
+  return stream;
+}
+  {{- else if .Codec.IsAsyncStreamingWrite }}
+
+std::unique_ptr<::google::cloud::internal::AsyncStreamingWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Logging::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options) {
+  using LoggingStream =
+      ::google::cloud::internal::AsyncStreamingWriteRpcLogging<
+          {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>;
+  auto request_id = google::cloud::internal::RequestIdForLogging();
+  GCP_LOG(DEBUG) << __func__ << "(" << request_id << ")";
+  auto stream = child_->Async{{ .Codec.Name }}(cq, std::move(context),
+                                               std::move(options));
+  if (stream_logging_) {
+    stream = std::make_unique<LoggingStream>(
+        std::move(stream), tracing_options_, std::move(request_id));
+  }
+  return stream;
+}
+  {{- else if not .Codec.IsBidiStreaming }}
+    {{- if not .Codec.IsGRPCLRO }}
+
+{{ .Codec.AsyncReturnType }}
+{{ $classPrefix }}Logging::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext> operation_context{{- end }}) {
+  return google::cloud::internal::LogWrapper(
+      [this{{- if .Codec.ExperimentalOperationContext }}, operation_context = std::move(operation_context){{- end }}](
+          google::cloud::CompletionQueue& cq,
+          std::shared_ptr<grpc::ClientContext> context,
+          google::cloud::internal::ImmutableOptions options,
+          {{ .Codec.RequestType }} const& request) mutable {
+        return child_->Async{{ .Codec.Name }}(cq, std::move(context),
+                                              std::move(options), request
+            {{- if .Codec.ExperimentalOperationContext }}, std::move(operation_context){{- end }});
+      },
+      cq, std::move(context), std::move(options), request, __func__,
+      tracing_options_);
+}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if .Codec.HasGRPCLRO }}
+
+future<StatusOr<google::longrunning::Operation>>
+{{ .Codec.ClassPrefix }}Logging::AsyncGetOperation(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    google::longrunning::GetOperationRequest const& request) {
+  return google::cloud::internal::LogWrapper(
+      [this](google::cloud::CompletionQueue& cq,
+             std::shared_ptr<grpc::ClientContext> context,
+             google::cloud::internal::ImmutableOptions options,
+             google::longrunning::GetOperationRequest const& request) {
+        return child_->AsyncGetOperation(cq, std::move(context),
+                                         std::move(options), request);
+      },
+      cq, std::move(context), std::move(options), request, __func__,
+      tracing_options_);
+}
+
+future<Status> {{ .Codec.ClassPrefix }}Logging::AsyncCancelOperation(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    google::longrunning::CancelOperationRequest const& request) {
+  return google::cloud::internal::LogWrapper(
+      [this](google::cloud::CompletionQueue& cq,
+             std::shared_ptr<grpc::ClientContext> context,
+             google::cloud::internal::ImmutableOptions options,
+             google::longrunning::CancelOperationRequest const& request) {
+        return child_->AsyncCancelOperation(cq, std::move(context),
+                                            std::move(options), request);
+      },
+      cq, std::move(context), std::move(options), request, __func__,
+      tracing_options_);
+}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}
+
+#include "google/cloud/ports_undef.inc"

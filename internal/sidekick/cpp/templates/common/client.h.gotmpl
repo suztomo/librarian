@@ -1,0 +1,145 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+
+#ifndef {{ .Codec.HeaderGuardPrefix }}CLIENT_H
+#define {{ .Codec.HeaderGuardPrefix }}CLIENT_H
+{{- "\n" }}
+{{- range .Codec.ClientHIncludes }}
+#include {{ . }}
+{{- end }}
+#include "google/cloud/iam_updater.h"
+#include "google/cloud/internal/make_status.h"
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.Namespace }}
+{{- "\n" }}
+{{- include "templates/partials/doc_comment" .Codec.DocLines }}
+class {{ .Codec.ClassPrefix }}Client {
+ public:
+  explicit {{ .Codec.ClassPrefix }}Client(
+      std::shared_ptr<{{ .Codec.ClassPrefix }}Connection> connection,
+      Options opts = {});
+  ~{{ .Codec.ClassPrefix }}Client();
+
+  ///@{
+  /// @name Copy and move support
+  {{ .Codec.ClassPrefix }}Client({{ .Codec.ClassPrefix }}Client const&) = default;
+  {{ .Codec.ClassPrefix }}Client& operator=({{ .Codec.ClassPrefix }}Client const&) =
+      default;
+  {{ .Codec.ClassPrefix }}Client({{ .Codec.ClassPrefix }}Client&&) = default;
+  {{ .Codec.ClassPrefix }}Client& operator=({{ .Codec.ClassPrefix }}Client&&) = default;
+  ///@}
+
+  ///@{
+  /// @name Equality
+  friend bool operator==({{ .Codec.ClassPrefix }}Client const& a,
+                         {{ .Codec.ClassPrefix }}Client const& b) {
+    return a.connection_ == b.connection_;
+  }
+  friend bool operator!=({{ .Codec.ClassPrefix }}Client const& a,
+                         {{ .Codec.ClassPrefix }}Client const& b) {
+    return !(a == b);
+  }
+  ///@}
+{{- range .Codec.Methods }}
+  {{- $m := . }}
+  {{- if .Codec.IsPagination }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+        {{- "\n" }}
+        {{- include "templates/partials/doc_comment" $m.Codec.DocLines | indent 2 }}
+  {{ $m.Codec.PaginationRangeType }} {{ $m.Codec.Name }}(
+      {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts = {});
+      {{- end }}
+    {{- end }}
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  {{ .Codec.PaginationRangeType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} request, Options opts = {});
+  {{- else if .Codec.IsAnyLRO }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+        {{- "\n" }}
+        {{- include "templates/partials/doc_comment" $m.Codec.DocLines | indent 2 }}
+  {{ $m.Codec.ReturnType }} {{ $m.Codec.Name }}(
+      {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts = {});
+        {{- "\n" }}
+        {{- include "templates/partials/doc_comment" $m.Codec.DocLines | indent 2 }}
+  StatusOr<{{ $m.Codec.LROOperationType }}> {{ $m.Codec.Name }}(
+      NoAwaitTag{{- if .HasParams }}, {{ .ParamList }}{{ end }}, Options opts = {});
+      {{- end }}
+    {{- end }}
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request, Options opts = {});
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  StatusOr<{{ .Codec.LROOperationType }}> {{ .Codec.Name }}(
+      NoAwaitTag, {{ .Codec.RequestType }} const& request, Options opts = {});
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.LROOperationType }} const& operation, Options opts = {});
+  {{- else if .Codec.IsStreamingRead }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+        {{- "\n" }}
+        {{- include "templates/partials/doc_comment" $m.Codec.DocLines | indent 2 }}
+  StreamRange<{{ $m.Codec.ResponseType }}> {{ $m.Codec.Name }}(
+      {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts = {});
+      {{- end }}
+    {{- end }}
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  StreamRange<{{ .Codec.ResponseType }}> {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request, Options opts = {});
+  {{- else if .Codec.IsBidiStreaming }}
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+  Async{{ .Codec.Name }}(Options opts = {});
+  {{- else if not .Codec.IsStreamingWrite }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+        {{- "\n" }}
+        {{- include "templates/partials/doc_comment" $m.Codec.DocLines | indent 2 }}
+  {{ $m.Codec.ReturnType }} {{ $m.Codec.Name }}(
+      {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts = {});
+      {{- end }}
+    {{- end }}
+    {{- "\n" }}
+    {{- include "templates/partials/doc_comment" .Codec.DocLines | indent 2 }}
+  {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request, Options opts = {});
+    {{- if .Codec.IsSetIamPolicy }}
+    {{- "\n" }}
+  StatusOr<google::iam::v1::Policy> SetIamPolicy(std::string const& resource,
+                                                 IamUpdater const& updater,
+                                                 Options opts = {});
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+ private:
+  std::shared_ptr<{{ .Codec.ClassPrefix }}Connection> connection_;
+  Options options_;
+};
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.Namespace }}
+
+#endif  // {{ .Codec.HeaderGuardPrefix }}CLIENT_H

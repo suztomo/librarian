@@ -1,0 +1,259 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.TracingStubCCIncludes }}
+#include {{ . }}
+{{- end }}
+{{- if .Codec.ExperimentalOperationContext }}
+#include <functional>
+{{- end }}
+
+// Must be included last.
+#include "google/cloud/ports_def.inc"
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+{{- $classPrefix := .Codec.ClassPrefix }}
+{{- $internalNs := .Codec.InternalNamespace }}
+{{- $protoSvcFull := .Codec.ProtoServiceFullName }}
+
+{{ .Codec.ClassPrefix }}TracingStub::{{ .Codec.ClassPrefix }}TracingStub(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> child
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::function<void(opentelemetry::trace::Span&,
+                       {{ .Codec.InternalNamespace }}::OperationContext const&)>
+        op_ctx_fn{{- end }})
+    : child_(std::move(child)),
+      propagator_(internal::MakePropagator())
+      {{- if .Codec.ExperimentalOperationContext }},
+      op_ctx_fn_(std::move(op_ctx_fn)){{- end }} {}
+{{- range .Codec.Methods }}
+  {{- if .Codec.IsGRPCLRO }}
+
+future<StatusOr<google::longrunning::Operation>>
+{{ $classPrefix }}TracingStub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto f = child_->Async{{ .Codec.Name }}(cq, context, std::move(options), request);
+  return internal::EndSpan(std::move(context), std::move(span), std::move(f));
+}
+
+StatusOr<google::longrunning::Operation>
+{{ $classPrefix }}TracingStub::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options options,
+    {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  auto scope = opentelemetry::trace::Scope(span);
+  internal::InjectTraceContext(context, *propagator_);
+  return internal::EndSpan(context, *span,
+                           child_->{{ .Codec.Name }}(context, options, request));
+}
+  {{- else if .Codec.IsStreamingRead }}
+
+std::unique_ptr<google::cloud::internal::StreamingReadRpc<
+    {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}TracingStub::{{ .Codec.Name }}(
+    std::shared_ptr<grpc::ClientContext> context, Options const& options,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext> operation_context{{- end }}) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  {{- if .Codec.ExperimentalOperationContext }}
+  if (op_ctx_fn_ != nullptr && operation_context != nullptr) {
+    op_ctx_fn_(*span, *operation_context);
+  }
+  {{- end }}
+  auto scope = opentelemetry::trace::Scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto stream = child_->{{ .Codec.Name }}(context, options, request
+      {{- if .Codec.ExperimentalOperationContext }}, std::move(operation_context){{- end }});
+  return std::make_unique<internal::StreamingReadRpcTracing<
+      {{ .Codec.ResponseType }}>>(
+      std::move(context), std::move(stream), std::move(span));
+}
+  {{- else if .Codec.IsStreamingWrite }}
+
+std::unique_ptr<
+    internal::StreamingWriteRpc<{{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}TracingStub::{{ .Codec.Name }}(
+    std::shared_ptr<grpc::ClientContext> context, Options const& options) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  auto scope = opentelemetry::trace::Scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto stream = child_->{{ .Codec.Name }}(context, options);
+  return std::make_unique<internal::StreamingWriteRpcTracing<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>(
+      std::move(context), std::move(stream), std::move(span));
+}
+  {{- else if .Codec.IsBidiStreaming }}
+
+std::unique_ptr<
+    AsyncStreamingReadWriteRpc<{{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}TracingStub::Async{{ .Codec.Name }}(
+    CompletionQueue const& cq, std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto stream = child_->Async{{ .Codec.Name }}(cq, context, std::move(options));
+  return std::make_unique<internal::AsyncStreamingReadWriteRpcTracing<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>(
+      std::move(context), std::move(stream), std::move(span));
+}
+  {{- else }}
+
+{{ .Codec.StubReturnType }}
+{{ $classPrefix }}TracingStub::{{ .Codec.Name }}(
+    grpc::ClientContext& context, Options const& options,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    {{ $internalNs }}::OperationContext& operation_context{{- end }}) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  {{- if .Codec.ExperimentalOperationContext }}
+  if (op_ctx_fn_ != nullptr) {
+    op_ctx_fn_(*span, operation_context);
+  }
+  {{- end }}
+  auto scope = opentelemetry::trace::Scope(span);
+  internal::InjectTraceContext(context, *propagator_);
+  return internal::EndSpan(context, *span,
+                           child_->{{ .Codec.Name }}(context, options, request
+                               {{- if .Codec.ExperimentalOperationContext }}, operation_context{{- end }}));
+}
+  {{- end }}
+{{- end }}
+{{- range .Codec.AsyncMethods }}
+  {{- if .Codec.IsAsyncStreamingRead }}
+
+std::unique_ptr<::google::cloud::internal::AsyncStreamingReadRpc<
+    {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}TracingStub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto stream =
+      child_->Async{{ .Codec.Name }}(cq, context, std::move(options), request);
+  return std::make_unique<internal::AsyncStreamingReadRpcTracing<
+      {{ .Codec.ResponseType }}>>(
+      std::move(context), std::move(stream), std::move(span));
+}
+  {{- else if .Codec.IsAsyncStreamingWrite }}
+
+std::unique_ptr<::google::cloud::internal::AsyncStreamingWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}TracingStub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue const& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto stream = child_->Async{{ .Codec.Name }}(cq, context, std::move(options));
+  return std::make_unique<internal::AsyncStreamingWriteRpcTracing<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>(
+      std::move(context), std::move(stream), std::move(span));
+}
+  {{- else if not .Codec.IsBidiStreaming }}
+    {{- if not .Codec.IsGRPCLRO }}
+
+{{ .Codec.AsyncReturnType }}
+{{ $classPrefix }}TracingStub::Async{{ .Codec.Name }}(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    {{ .Codec.RequestType }} const& request
+    {{- if .Codec.ExperimentalOperationContext }},
+    std::shared_ptr<{{ $internalNs }}::OperationContext> operation_context{{- end }}) {
+  auto span = internal::MakeSpanGrpc("{{ $protoSvcFull }}", "{{ .Codec.ProtoName }}");
+  {{- if .Codec.ExperimentalOperationContext }}
+  if (op_ctx_fn_ != nullptr && operation_context != nullptr) {
+    op_ctx_fn_(*span, *operation_context);
+  }
+  {{- end }}
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto f = child_->Async{{ .Codec.Name }}(cq, context, std::move(options), request
+      {{- if .Codec.ExperimentalOperationContext }}, std::move(operation_context){{- end }});
+  return internal::EndSpan(std::move(context), std::move(span), std::move(f));
+}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if .Codec.HasGRPCLRO }}
+
+future<StatusOr<google::longrunning::Operation>>
+{{ .Codec.ClassPrefix }}TracingStub::AsyncGetOperation(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    google::longrunning::GetOperationRequest const& request) {
+  auto span =
+      internal::MakeSpanGrpc("google.longrunning.Operations", "GetOperation");
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto f = child_->AsyncGetOperation(cq, context, std::move(options), request);
+  return internal::EndSpan(std::move(context), std::move(span), std::move(f));
+}
+
+future<Status> {{ .Codec.ClassPrefix }}TracingStub::AsyncCancelOperation(
+    google::cloud::CompletionQueue& cq,
+    std::shared_ptr<grpc::ClientContext> context,
+    google::cloud::internal::ImmutableOptions options,
+    google::longrunning::CancelOperationRequest const& request) {
+  auto span = internal::MakeSpanGrpc("google.longrunning.Operations",
+                                     "CancelOperation");
+  internal::OTelScope scope(span);
+  internal::InjectTraceContext(*context, *propagator_);
+  auto f =
+      child_->AsyncCancelOperation(cq, context, std::move(options), request);
+  return internal::EndSpan(std::move(context), std::move(span), std::move(f));
+}
+{{- end }}
+{{- if .Codec.ExperimentalOperationContext }}
+
+std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> Make{{ .Codec.ClassPrefix }}TracingStub(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> stub,
+    std::function<void(opentelemetry::trace::Span&,
+                       {{ .Codec.InternalNamespace }}::OperationContext const&)>
+        op_ctx_fn) {
+  return std::make_shared<{{ .Codec.ClassPrefix }}TracingStub>(
+      std::move(stub), std::move(op_ctx_fn));
+}
+
+std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> Make{{ .Codec.ClassPrefix }}TracingStub(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> stub) {
+  return Make{{ .Codec.ClassPrefix }}TracingStub(std::move(stub), nullptr);
+}
+{{- else }}
+
+std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> Make{{ .Codec.ClassPrefix }}TracingStub(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> stub) {
+  return std::make_shared<{{ .Codec.ClassPrefix }}TracingStub>(std::move(stub));
+}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}
+
+#include "google/cloud/ports_undef.inc"

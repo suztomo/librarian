@@ -120,6 +120,18 @@ func (b *MethodBuilder) WithDiscoveryLro(discoveryLro *DiscoveryLro) *MethodBuil
 	return b
 }
 
+// WithOperationService sets the `google.cloud.operation_service` annotation value.
+func (b *MethodBuilder) WithOperationService(service string) *MethodBuilder {
+	b.m.operationService = service
+	return b
+}
+
+// WithOperationPollingMethod sets whether `google.cloud.operation_polling_method` is enabled.
+func (b *MethodBuilder) WithOperationPollingMethod(polling bool) *MethodBuilder {
+	b.m.operationPollingMethod = polling
+	return b
+}
+
 // WithRouting sets the routing annotations for the method.
 func (b *MethodBuilder) WithRouting(routing []*RoutingInfo) *MethodBuilder {
 	b.m.routing = routing

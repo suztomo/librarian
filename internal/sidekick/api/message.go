@@ -31,6 +31,7 @@ type Message struct {
 	oneOfs             []*OneOf
 	parent             *Message
 	packagez           string
+	sourceFile         string
 	pagination         *PaginationInfo
 	resource           *Resource
 	codec              any
@@ -117,6 +118,11 @@ func (m *Message) Parent() *Message {
 // Package returns the Protobuf package this message belongs to.
 func (m *Message) Package() string {
 	return m.packagez
+}
+
+// SourceFile returns the path to the source proto file defining this message.
+func (m *Message) SourceFile() string {
+	return m.sourceFile
 }
 
 // Pagination returns pagination metadata if this Message is returned by a standard

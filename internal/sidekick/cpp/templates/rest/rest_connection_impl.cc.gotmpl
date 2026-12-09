@@ -1,0 +1,280 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.RestConnectionImplCCIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+
+{{ .Codec.ClassPrefix }}RestConnectionImpl::{{ .Codec.ClassPrefix }}RestConnectionImpl(
+    std::unique_ptr<google::cloud::BackgroundThreads> background,
+    std::shared_ptr<{{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}RestStub> stub,
+    Options options)
+    : background_(std::move(background)),
+      stub_(std::move(stub)),
+      options_(internal::MergeOptions(
+          std::move(options), {{ .Codec.ClassPrefix }}Connection::options())) {}
+{{- range .Codec.RestMethods }}
+  {{- if .Codec.IsPagination }}
+
+StreamRange<{{ .Codec.PaginationItemType }}>
+{{ $.Codec.ClassPrefix }}RestConnectionImpl::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} request) {
+  request.clear_page_token();
+  auto current = google::cloud::internal::SaveCurrentOptions();
+  auto idempotency = idempotency_policy(*current)->{{ .Codec.Name }}(request);
+  char const* function_name = __func__;
+  return google::cloud::internal::MakePaginationRange<
+      StreamRange<{{ .Codec.PaginationItemType }}>>(
+      current, std::move(request),
+      [idempotency, function_name, stub = stub_,
+       retry = std::shared_ptr<{{ $.Codec.Namespace }}::{{ $.Codec.ClassPrefix }}RetryPolicy>(
+           retry_policy(*current)),
+       backoff = std::shared_ptr<BackoffPolicy>(backoff_policy(*current))](
+          Options const& options, {{ .Codec.RequestType }} const& r) {
+        return google::cloud::rest_internal::RestRetryLoop(
+            retry->clone(), backoff->clone(), idempotency,
+            [stub](rest_internal::RestContext& rest_context,
+                   Options const& options,
+                   {{ .Codec.RequestType }} const& request) {
+              return stub->{{ .Codec.Name }}(rest_context, options, request);
+            },
+            options, r, function_name);
+      },
+      []({{ .Codec.ResponseType }} r) {
+        std::vector<{{ .Codec.PaginationItemType }}> result(
+            r.{{ .Codec.PaginationFieldName }}().size());
+        auto& messages = *r.mutable_{{ .Codec.PaginationFieldName }}();
+        std::move(messages.begin(), messages.end(), result.begin());
+        return result;
+      });
+}
+  {{- else if .Codec.IsAnyLRO }}
+
+    {{- if .Codec.LRODeducedReturnsEmpty }}
+future<Status>
+    {{- else }}
+future<StatusOr<{{ .Codec.LROResultType }}>>
+    {{- end }}
+{{ $.Codec.ClassPrefix }}RestConnectionImpl::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request) {
+  auto current = google::cloud::internal::SaveCurrentOptions();
+  return rest_internal::AsyncRestLongRunningOperation<
+    {{- if .Codec.IsGRPCLRO }}
+      {{ .Codec.LROResultType }}>(
+    {{- else }}
+      {{ .Codec.LROResultType }},
+      {{ $.Codec.LROOperationType }},
+      {{ $.Codec.LROGetOperationRequestType }},
+      {{ $.Codec.LROCancelOperationRequestType }}>(
+    {{- end }}
+      background_->cq(), current, request,
+      [stub = stub_](CompletionQueue& cq,
+                     std::unique_ptr<rest_internal::RestContext> context,
+                     google::cloud::internal::ImmutableOptions options,
+                     {{ .Codec.RequestType }} const& request) {
+        return stub->Async{{ .Codec.Name }}(
+            cq, std::move(context), std::move(options), request);
+      },
+      [stub = stub_](CompletionQueue& cq,
+                     std::unique_ptr<rest_internal::RestContext> context,
+                     google::cloud::internal::ImmutableOptions options,
+                     {{ $.Codec.LROGetOperationRequestType }} const& request) {
+        return stub->AsyncGetOperation(
+            cq, std::move(context), std::move(options), request);
+      },
+      [stub = stub_](
+          CompletionQueue& cq,
+          std::unique_ptr<rest_internal::RestContext> context,
+          google::cloud::internal::ImmutableOptions options,
+          {{ $.Codec.LROCancelOperationRequestType }} const& request) {
+        return stub->AsyncCancelOperation(
+            cq, std::move(context), std::move(options), request);
+      },
+    {{- if .Codec.IsGRPCLRO }}
+      &google::cloud::internal::{{ .Codec.LROExtractFunc }}<{{ .Codec.LROResultType }}>,
+      retry_policy(*current), backoff_policy(*current),
+      idempotency_policy(*current)->{{ .Codec.Name }}(request),
+      polling_policy(*current), __func__)
+    {{- else }}
+      [](StatusOr<{{ .Codec.LROResultType }}> op, std::string const&) {
+        return op;
+      },
+      retry_policy(*current), backoff_policy(*current),
+      idempotency_policy(*current)->{{ .Codec.Name }}(request),
+      polling_policy(*current), __func__,
+      []({{ .Codec.LROResultType }} const& op) {
+        return op.status() == "DONE";
+      },
+      [request](std::string const& op,
+                {{ $.Codec.LROGetOperationRequestType }}& r) {
+      {{- range $.Codec.LROSetOperationFields }}
+        r.{{ .Setter }}({{ .ValueExpr }});
+      {{- end }}
+      },
+      [request](std::string const& op,
+                {{ $.Codec.LROCancelOperationRequestType }}& r) {
+      {{- range $.Codec.LROSetOperationFields }}
+        r.{{ .Setter }}({{ .ValueExpr }});
+      {{- end }}
+      })
+    {{- end }}
+    {{- if .Codec.LRODeducedReturnsEmpty }}
+      .then([](future<StatusOr<google::protobuf::Empty>> f) {
+        return f.get().status();
+      });
+    {{- else }};
+    {{- end }}
+}
+
+StatusOr<{{ .Codec.LROOperationType }}>
+{{ $.Codec.ClassPrefix }}RestConnectionImpl::{{ .Codec.Name }}(
+    NoAwaitTag, {{ .Codec.RequestType }} const& request) {
+  auto current = google::cloud::internal::SaveCurrentOptions();
+  return google::cloud::rest_internal::RestRetryLoop(
+      retry_policy(*current), backoff_policy(*current),
+      idempotency_policy(*current)->{{ .Codec.Name }}(request),
+      [this](rest_internal::RestContext& rest_context, Options const& options,
+             {{ .Codec.RequestType }} const& request) {
+        return stub_->{{ .Codec.Name }}(rest_context, options, request);
+      },
+      *current, request, __func__);
+}
+
+    {{- if .Codec.LRODeducedReturnsEmpty }}
+future<Status>
+    {{- else }}
+future<StatusOr<{{ .Codec.LROResultType }}>>
+    {{- end }}
+{{ $.Codec.ClassPrefix }}RestConnectionImpl::{{ .Codec.Name }}(
+    {{ .Codec.LROOperationType }} const& operation) {
+  auto current = google::cloud::internal::SaveCurrentOptions();
+    {{- if .Codec.IsGRPCLRO }}
+  if (!operation.metadata().Is<typename {{ .Codec.LROMetadataType }}>()) {
+      {{- if .Codec.LRODeducedReturnsEmpty }}
+    return make_ready_future<Status>(
+      {{- else }}
+    return make_ready_future<StatusOr<{{ .Codec.LROResultType }}>>(
+      {{- end }}
+        internal::InvalidArgumentError(
+            "operation does not correspond to {{ .Codec.Name }}",
+            GCP_ERROR_INFO().WithMetadata("operation",
+                                          operation.metadata().DebugString())));
+  }
+    {{- end }}
+  return rest_internal::AsyncRestAwaitLongRunningOperation<
+    {{- if .Codec.IsGRPCLRO }}
+      {{ .Codec.LROResultType }}>(
+    {{- else }}
+      {{ .Codec.LROResultType }},
+      {{ $.Codec.LROOperationType }},
+      {{ $.Codec.LROGetOperationRequestType }},
+      {{ $.Codec.LROCancelOperationRequestType }}>(
+    {{- end }}
+      background_->cq(), current, operation,
+      [stub = stub_](CompletionQueue& cq,
+                     std::unique_ptr<rest_internal::RestContext> context,
+                     google::cloud::internal::ImmutableOptions options,
+                     {{ $.Codec.LROGetOperationRequestType }} const& request) {
+        return stub->AsyncGetOperation(
+            cq, std::move(context), std::move(options), request);
+      },
+      [stub = stub_](
+          CompletionQueue& cq,
+          std::unique_ptr<rest_internal::RestContext> context,
+          google::cloud::internal::ImmutableOptions options,
+          {{ $.Codec.LROCancelOperationRequestType }} const& request) {
+        return stub->AsyncCancelOperation(
+            cq, std::move(context), std::move(options), request);
+      },
+    {{- if .Codec.IsGRPCLRO }}
+      &google::cloud::internal::{{ .Codec.LROExtractFunc }}<{{ .Codec.LROResultType }}>,
+      polling_policy(*current), __func__)
+    {{- else }}
+      [](StatusOr<{{ .Codec.LROResultType }}> op, std::string const&) {
+        return op;
+      },
+      polling_policy(*current), __func__,
+      []({{ .Codec.LROResultType }} const& op) {
+        return op.status() == "DONE";
+      },
+      [operation](std::string const&,
+                  {{ $.Codec.LROGetOperationRequestType }}& r) {
+        auto info = google::cloud::rest_internal::ParseComputeOperationInfo(
+            operation.self_link());
+      {{- range $.Codec.LROAwaitSetOperationFields }}
+        r.{{ .Setter }}({{ .ValueExpr }});
+      {{- end }}
+      },
+      [operation](std::string const&,
+                  {{ $.Codec.LROCancelOperationRequestType }}& r) {
+        auto info = google::cloud::rest_internal::ParseComputeOperationInfo(
+            operation.self_link());
+      {{- range $.Codec.LROAwaitSetOperationFields }}
+        r.{{ .Setter }}({{ .ValueExpr }});
+      {{- end }}
+      })
+    {{- end }}
+    {{- if .Codec.LRODeducedReturnsEmpty }}
+      .then([](future<StatusOr<google::protobuf::Empty>> f) {
+        return f.get().status();
+      });
+    {{- else }};
+    {{- end }}
+}
+  {{- else }}
+
+{{ .Codec.StubReturnType }}
+{{ $.Codec.ClassPrefix }}RestConnectionImpl::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request) {
+  auto current = google::cloud::internal::SaveCurrentOptions();
+  return google::cloud::rest_internal::RestRetryLoop(
+      retry_policy(*current), backoff_policy(*current),
+      idempotency_policy(*current)->{{ .Codec.Name }}(request),
+      [this](rest_internal::RestContext& rest_context, Options const& options,
+             {{ .Codec.RequestType }} const& request) {
+        return stub_->{{ .Codec.Name }}(rest_context, options, request);
+      },
+      *current, request, __func__);
+}
+  {{- end }}
+{{- end }}
+{{- range .Codec.RestAsyncMethods }}
+
+future<{{ .Codec.StubReturnType }}>
+{{ $.Codec.ClassPrefix }}RestConnectionImpl::Async{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request) {
+  auto current = google::cloud::internal::SaveCurrentOptions();
+  auto retry = retry_policy(*current);
+  auto backoff = backoff_policy(*current);
+  auto const idempotent = idempotency_policy(*current)->{{ .Codec.Name }}(request);
+  return rest_internal::AsyncRestRetryLoop(
+      std::move(retry), std::move(backoff), idempotent, background_->cq(),
+      [stub = stub_](CompletionQueue& cq,
+                     std::unique_ptr<rest_internal::RestContext> context,
+                     google::cloud::internal::ImmutableOptions options,
+                     {{ .Codec.RequestType }} const& request) {
+        return stub->Async{{ .Codec.Name }}(
+            cq, std::move(context), std::move(options), request);
+      },
+      std::move(current), request, __func__);
+}
+{{- end }}
+
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}

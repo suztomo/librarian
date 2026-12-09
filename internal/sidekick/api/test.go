@@ -179,6 +179,12 @@ func (m *Message) WithPackage(pkg string) *Message {
 	return m
 }
 
+// WithSourceFile sets the source proto file for the message.
+func (m *Message) WithSourceFile(sourceFile string) *Message {
+	m.sourceFile = sourceFile
+	return m
+}
+
 // WithID overrides the message's ID.
 func (m *Message) WithID(id string) *Message {
 	m.id = id
@@ -406,6 +412,24 @@ func (s *Service) WithDefaultHost(host string) *Service {
 	return s
 }
 
+// WithSourceFile sets the source proto file for the service.
+func (s *Service) WithSourceFile(sourceFile string) *Service {
+	s.sourceFile = sourceFile
+	return s
+}
+
+// WithAPIVersion sets the API version for the service.
+func (s *Service) WithAPIVersion(version string) *Service {
+	s.apiVersion = version
+	return s
+}
+
+// WithOAuthScopes sets the OAuth scopes for the service.
+func (s *Service) WithOAuthScopes(scopes ...string) *Service {
+	s.oauthScopes = scopes
+	return s
+}
+
 // WithQuickstartMethod sets the quickstart method for the service.
 func (s *Service) WithQuickstartMethod(method *Method) *Service {
 	s.quickstartMethod = method
@@ -613,6 +637,18 @@ func (m *Method) WithClientSideStreaming() *Method {
 // WithDiscoveryLro sets the discovery LRO information.
 func (m *Method) WithDiscoveryLro(info *DiscoveryLro) *Method {
 	m.discoveryLro = info
+	return m
+}
+
+// WithOperationService sets the `google.cloud.operation_service` annotation for a method.
+func (m *Method) WithOperationService(service string) *Method {
+	m.operationService = service
+	return m
+}
+
+// WithOperationPollingMethod marks a method with `google.cloud.operation_polling_method`.
+func (m *Method) WithOperationPollingMethod(polling bool) *Method {
+	m.operationPollingMethod = polling
 	return m
 }
 
@@ -830,6 +866,18 @@ func (f *Field) WithOptional() *Field {
 // WithProto2Optional marks the field as a proto2 optional field.
 func (f *Field) WithProto2Optional() *Field {
 	f.proto2Optional = true
+	return f
+}
+
+// WithOperationRequestField sets the `google.cloud.operation_request_field` annotation on a field.
+func (f *Field) WithOperationRequestField(field string) *Field {
+	f.operationRequestField = field
+	return f
+}
+
+// WithOperationResponseField sets the `google.cloud.operation_response_field` annotation on a field.
+func (f *Field) WithOperationResponseField(field string) *Field {
+	f.operationResponseField = field
 	return f
 }
 

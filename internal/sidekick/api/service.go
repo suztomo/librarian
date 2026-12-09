@@ -34,6 +34,12 @@ type Service struct {
 	defaultHost string
 	// The Protobuf package this service belongs to.
 	packagez string
+	// SourceFile is the path to the source proto file defining this service.
+	sourceFile string
+	// APIVersion is the value of the `google.api.api_version` service option.
+	apiVersion string
+	// OAuthScopes are the OAuth scopes from the `google.api.oauth_scopes` service option.
+	oauthScopes []string
 
 	// The model this service belongs to, Go templates use this field to
 	// navigate the data structure.
@@ -66,6 +72,15 @@ func (s *Service) DefaultHost() string { return s.defaultHost }
 // Package returns the Protobuf package this service belongs to.
 func (s *Service) Package() string { return s.packagez }
 
+// SourceFile returns the path to the source proto file defining this service.
+func (s *Service) SourceFile() string { return s.sourceFile }
+
+// APIVersion returns the value of the `google.api.api_version` service option.
+func (s *Service) APIVersion() string { return s.apiVersion }
+
+// OAuthScopes returns the OAuth scopes from the `google.api.oauth_scopes` service option.
+func (s *Service) OAuthScopes() []string { return slices.Clone(s.oauthScopes) }
+
 // Model returns the model this service belongs to.
 func (s *Service) Model() *API { return s.model }
 
@@ -91,6 +106,9 @@ func (s *Service) Clone() *Service {
 		deprecated:       s.deprecated,
 		defaultHost:      s.defaultHost,
 		packagez:         s.packagez,
+		sourceFile:       s.sourceFile,
+		apiVersion:       s.apiVersion,
+		oauthScopes:      slices.Clone(s.oauthScopes),
 		model:            s.model,
 		quickstartMethod: s.quickstartMethod,
 	}

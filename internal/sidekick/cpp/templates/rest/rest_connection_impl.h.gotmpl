@@ -1,0 +1,112 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+
+#ifndef {{ .Codec.InternalHeaderGuardPrefix }}REST_CONNECTION_IMPL_H
+#define {{ .Codec.InternalHeaderGuardPrefix }}REST_CONNECTION_IMPL_H
+{{- "\n" }}
+{{- range .Codec.RestConnectionImplHIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+
+class {{ .Codec.ClassPrefix }}RestConnectionImpl
+    : public {{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}Connection {
+ public:
+  ~{{ .Codec.ClassPrefix }}RestConnectionImpl() override = default;
+
+  {{ .Codec.ClassPrefix }}RestConnectionImpl(
+      std::unique_ptr<google::cloud::BackgroundThreads> background,
+      std::shared_ptr<{{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}RestStub> stub,
+      Options options);
+
+  Options options() override { return options_; }
+{{- range .Codec.RestMethods }}
+  {{- if .Codec.IsPagination }}
+
+  StreamRange<{{ .Codec.PaginationItemType }}> {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} request) override;
+  {{- else if .Codec.IsAnyLRO }}
+    {{- if .Codec.LRODeducedReturnsEmpty }}
+
+  future<Status> {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+
+  StatusOr<{{ .Codec.LROOperationType }}> {{ .Codec.Name }}(
+      NoAwaitTag, {{ .Codec.RequestType }} const& request) override;
+
+  future<Status> {{ .Codec.Name }}(
+      {{ .Codec.LROOperationType }} const& operation) override;
+    {{- else }}
+
+  future<StatusOr<{{ .Codec.LROResultType }}>> {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+
+  StatusOr<{{ .Codec.LROOperationType }}> {{ .Codec.Name }}(
+      NoAwaitTag, {{ .Codec.RequestType }} const& request) override;
+
+  future<StatusOr<{{ .Codec.LROResultType }}>> {{ .Codec.Name }}(
+      {{ .Codec.LROOperationType }} const& operation) override;
+    {{- end }}
+  {{- else }}
+
+  {{ .Codec.StubReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+  {{- end }}
+{{- end }}
+{{- range .Codec.RestAsyncMethods }}
+
+  future<{{ .Codec.StubReturnType }}> Async{{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+{{- end }}
+
+ private:
+  static std::unique_ptr<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}RetryPolicy>
+  retry_policy(Options const& options) {
+    return options.get<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}RetryPolicyOption>()
+        ->clone();
+  }
+
+  static std::unique_ptr<BackoffPolicy> backoff_policy(Options const& options) {
+    return options.get<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}BackoffPolicyOption>()
+        ->clone();
+  }
+
+  static std::unique_ptr<
+      {{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}ConnectionIdempotencyPolicy>
+  idempotency_policy(Options const& options) {
+    return options
+        .get<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}ConnectionIdempotencyPolicyOption>()
+        ->clone();
+  }
+{{- if .Codec.HasAnyLRO }}
+
+  static std::unique_ptr<PollingPolicy> polling_policy(Options const& options) {
+    return options.get<{{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}PollingPolicyOption>()
+        ->clone();
+  }
+{{- end }}
+
+  std::unique_ptr<google::cloud::BackgroundThreads> background_;
+  std::shared_ptr<{{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}RestStub> stub_;
+  Options options_;
+};
+
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}
+
+#endif  // {{ .Codec.InternalHeaderGuardPrefix }}REST_CONNECTION_IMPL_H

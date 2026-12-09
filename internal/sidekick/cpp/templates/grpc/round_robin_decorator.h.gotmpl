@@ -1,0 +1,138 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+
+#ifndef {{ .Codec.InternalHeaderGuardPrefix }}ROUND_ROBIN_DECORATOR_H
+#define {{ .Codec.InternalHeaderGuardPrefix }}ROUND_ROBIN_DECORATOR_H
+{{- "\n" }}
+{{- range .Codec.RoundRobinHIncludes }}
+#include {{ . }}
+{{- end }}
+
+// Must be included last.
+#include "google/cloud/ports_def.inc"
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+{{- $internalNs := .Codec.InternalNamespace }}
+
+class {{ .Codec.ClassPrefix }}RoundRobin : public {{ .Codec.ClassPrefix }}Stub {
+ public:
+  explicit {{ .Codec.ClassPrefix }}RoundRobin(
+      std::vector<std::shared_ptr<{{ .Codec.ClassPrefix }}Stub>> children);
+  ~{{ .Codec.ClassPrefix }}RoundRobin() override = default;
+{{- range .Codec.Methods }}
+  {{- if .Codec.IsGRPCLRO }}
+
+  future<StatusOr<google::longrunning::Operation>> Async{{ .Codec.Name }}(
+      google::cloud::CompletionQueue& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options,
+      {{ .Codec.RequestType }} const& request) override;
+
+  StatusOr<google::longrunning::Operation> {{ .Codec.Name }}(
+      grpc::ClientContext& context, Options options,
+      {{ .Codec.RequestType }} const& request) override;
+  {{- else if .Codec.IsStreamingRead }}
+
+  std::unique_ptr<google::cloud::internal::StreamingReadRpc<
+      {{ .Codec.ResponseType }}>>
+  {{ .Codec.Name }}(std::shared_ptr<grpc::ClientContext> context,
+                    Options const& options,
+                    {{ .Codec.RequestType }} const& request
+                    {{- if .Codec.ExperimentalOperationContext }},
+                    std::shared_ptr<{{ $internalNs }}::OperationContext> operation_context{{- end }}) override;
+  {{- else if .Codec.IsStreamingWrite }}
+
+  std::unique_ptr<::google::cloud::internal::StreamingWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+  {{ .Codec.Name }}(std::shared_ptr<grpc::ClientContext> context,
+                    Options const& options) override;
+  {{- else if .Codec.IsBidiStreaming }}
+
+  std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+  Async{{ .Codec.Name }}(
+      google::cloud::CompletionQueue const& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options) override;
+  {{- else }}
+
+  {{ .Codec.StubReturnType }} {{ .Codec.Name }}(
+      grpc::ClientContext& context, Options const& options,
+      {{ .Codec.RequestType }} const& request
+      {{- if .Codec.ExperimentalOperationContext }},
+      {{ $internalNs }}::OperationContext& operation_context{{- end }}) override;
+  {{- end }}
+{{- end }}
+{{- range .Codec.AsyncMethods }}
+  {{- if .Codec.IsAsyncStreamingRead }}
+
+  std::unique_ptr<::google::cloud::internal::AsyncStreamingReadRpc<
+      {{ .Codec.ResponseType }}>>
+  Async{{ .Codec.Name }}(
+      google::cloud::CompletionQueue const& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options,
+      {{ .Codec.RequestType }} const& request) override;
+  {{- else if .Codec.IsAsyncStreamingWrite }}
+
+  std::unique_ptr<::google::cloud::internal::AsyncStreamingWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+  Async{{ .Codec.Name }}(
+      google::cloud::CompletionQueue const& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options) override;
+  {{- else if not .Codec.IsBidiStreaming }}
+    {{- if not .Codec.IsGRPCLRO }}
+
+  {{ .Codec.AsyncReturnType }} Async{{ .Codec.Name }}(
+      google::cloud::CompletionQueue& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options,
+      {{ .Codec.RequestType }} const& request
+      {{- if .Codec.ExperimentalOperationContext }},
+      std::shared_ptr<{{ $internalNs }}::OperationContext> operation_context{{- end }}) override;
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if .Codec.HasGRPCLRO }}
+
+  future<StatusOr<google::longrunning::Operation>> AsyncGetOperation(
+      google::cloud::CompletionQueue& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options,
+      google::longrunning::GetOperationRequest const& request) override;
+
+  future<Status> AsyncCancelOperation(
+      google::cloud::CompletionQueue& cq,
+      std::shared_ptr<grpc::ClientContext> context,
+      google::cloud::internal::ImmutableOptions options,
+      google::longrunning::CancelOperationRequest const& request) override;
+{{- end }}
+
+ private:
+  std::shared_ptr<{{ .Codec.ClassPrefix }}Stub> Child();
+
+  std::vector<std::shared_ptr<{{ .Codec.ClassPrefix }}Stub>> const children_;
+  std::mutex mu_;
+  std::size_t current_ = 0;
+};
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}
+
+#include "google/cloud/ports_undef.inc"
+
+#endif  // {{ .Codec.InternalHeaderGuardPrefix }}ROUND_ROBIN_DECORATOR_H

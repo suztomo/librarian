@@ -1,0 +1,73 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+
+#ifndef {{ .Codec.InternalHeaderGuardPrefix }}CONNECTION_IMPL_H
+#define {{ .Codec.InternalHeaderGuardPrefix }}CONNECTION_IMPL_H
+{{- "\n" }}
+{{- range .Codec.ConnectionImplHIncludes }}
+#include {{ . }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.InternalNamespace }}
+
+class {{ .Codec.ClassPrefix }}ConnectionImpl
+    : public {{ .Codec.Namespace }}::{{ .Codec.ClassPrefix }}Connection {
+ public:
+  ~{{ .Codec.ClassPrefix }}ConnectionImpl() override = default;
+
+  {{ .Codec.ClassPrefix }}ConnectionImpl(
+      std::unique_ptr<google::cloud::BackgroundThreads> background,
+      std::shared_ptr<{{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}Stub> stub,
+      Options options);
+
+  Options options() override { return options_; }
+{{- range .Codec.Methods }}
+  {{- "\n" }}
+  {{- if .Codec.IsPagination }}
+  {{ .Codec.PaginationRangeType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} request) override;
+  {{- else if .Codec.IsGRPCLRO }}
+  {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+
+  StatusOr<google::longrunning::Operation> {{ .Codec.Name }}(
+      NoAwaitTag, {{ .Codec.RequestType }} const& request) override;
+
+  {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      google::longrunning::Operation const& operation) override;
+  {{- else if .Codec.IsStreamingRead }}
+  StreamRange<{{ .Codec.ResponseType }}> {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+  {{- else if .Codec.IsBidiStreaming }}
+  std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+  Async{{ .Codec.Name }}() override;
+  {{- else if not .Codec.IsStreamingWrite }}
+  {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request) override;
+  {{- end }}
+{{- end }}
+
+ private:
+  std::unique_ptr<google::cloud::BackgroundThreads> background_;
+  std::shared_ptr<{{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}Stub> stub_;
+  Options options_;
+};
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.InternalNamespace }}
+
+#endif  // {{ .Codec.InternalHeaderGuardPrefix }}CONNECTION_IMPL_H

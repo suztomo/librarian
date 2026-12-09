@@ -35,6 +35,8 @@ type SourceConfig struct {
 	Sources     *Sources
 	ActiveRoots []string
 	IncludeList []string
+	// ExtraRoots maps custom root names (e.g. "protos") to local directory paths.
+	ExtraRoots map[string]string
 }
 
 // NewSourceConfig creates a SourceConfig with the given sources and active roots.
@@ -52,7 +54,13 @@ func NewSourceConfig(sources *Sources, activeRoots []string) *SourceConfig {
 
 // Root returns the directory path for the given root name.
 func (c *SourceConfig) Root(name string) string {
-	if c == nil || c.Sources == nil {
+	if c == nil {
+		return ""
+	}
+	if p, ok := c.ExtraRoots[name]; ok {
+		return p
+	}
+	if c.Sources == nil {
 		return ""
 	}
 	switch name {

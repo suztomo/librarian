@@ -1,0 +1,200 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+{{- "\n" }}
+{{- range .Codec.ClientCCIncludes }}
+#include {{ . }}
+{{- end }}
+#include "{{ .Codec.ProductPath }}/{{ .Codec.FilePrefix }}_options.h"
+#include <thread>
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.Namespace }}
+
+{{ .Codec.ClassPrefix }}Client::{{ .Codec.ClassPrefix }}Client(
+    std::shared_ptr<{{ .Codec.ClassPrefix }}Connection> connection, Options opts)
+    : connection_(std::move(connection)),
+      options_(
+          internal::MergeOptions(std::move(opts), connection_->options())) {}
+{{ .Codec.ClassPrefix }}Client::~{{ .Codec.ClassPrefix }}Client() = default;
+{{- $classPrefix := .Codec.ClassPrefix }}
+{{- range .Codec.Methods }}
+  {{- $m := . }}
+  {{- if .Codec.IsPagination }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+
+{{ $m.Codec.PaginationRangeType }}
+{{ $classPrefix }}Client::{{ $m.Codec.Name }}(
+    {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  {{ $m.Codec.RequestType }} request;
+        {{- range .Params }}
+  {{ .SetterExpr }};
+        {{- end }}
+  return connection_->{{ $m.Codec.Name }}(request);
+}
+      {{- end }}
+    {{- end }}
+
+{{ .Codec.PaginationRangeType }}
+{{ $classPrefix }}Client::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} request, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->{{ .Codec.Name }}(std::move(request));
+}
+  {{- else if .Codec.IsAnyLRO }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+
+{{ $m.Codec.ReturnType }}
+{{ $classPrefix }}Client::{{ $m.Codec.Name }}(
+    {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  {{ $m.Codec.RequestType }} request;
+        {{- range .Params }}
+  {{ .SetterExpr }};
+        {{- end }}
+  return connection_->{{ $m.Codec.Name }}(request);
+}
+
+StatusOr<{{ $m.Codec.LROOperationType }}>
+{{ $classPrefix }}Client::{{ $m.Codec.Name }}(
+    NoAwaitTag{{- if .HasParams }}, {{ .ParamList }}{{ end }}, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  {{ $m.Codec.RequestType }} request;
+        {{- range .Params }}
+  {{ .SetterExpr }};
+        {{- end }}
+  return connection_->{{ $m.Codec.Name }}(NoAwaitTag{}, request);
+}
+      {{- end }}
+    {{- end }}
+
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}Client::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->{{ .Codec.Name }}(request);
+}
+
+StatusOr<{{ .Codec.LROOperationType }}>
+{{ $classPrefix }}Client::{{ .Codec.Name }}(
+    NoAwaitTag, {{ .Codec.RequestType }} const& request, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->{{ .Codec.Name }}(NoAwaitTag{}, request);
+}
+
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}Client::{{ .Codec.Name }}(
+    {{ .Codec.LROOperationType }} const& operation, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->{{ .Codec.Name }}(operation);
+}
+  {{- else if .Codec.IsStreamingRead }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+
+StreamRange<{{ $m.Codec.ResponseType }}>
+{{ $classPrefix }}Client::{{ $m.Codec.Name }}(
+    {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  {{ $m.Codec.RequestType }} request;
+        {{- range .Params }}
+  {{ .SetterExpr }};
+        {{- end }}
+  return connection_->{{ $m.Codec.Name }}(request);
+}
+      {{- end }}
+    {{- end }}
+
+StreamRange<{{ .Codec.ResponseType }}>
+{{ $classPrefix }}Client::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->{{ .Codec.Name }}(request);
+}
+  {{- else if .Codec.IsBidiStreaming }}
+
+std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+    {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+{{ $classPrefix }}Client::Async{{ .Codec.Name }}(Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->Async{{ .Codec.Name }}();
+}
+  {{- else if not .Codec.IsStreamingWrite }}
+    {{- range .Codec.Signatures }}
+      {{- if not .IsOmitted }}
+
+{{ $m.Codec.ReturnType }}
+{{ $classPrefix }}Client::{{ $m.Codec.Name }}(
+    {{- if .HasParams }}{{ .ParamList }}, {{ end }}Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  {{ $m.Codec.RequestType }} request;
+        {{- range .Params }}
+  {{ .SetterExpr }};
+        {{- end }}
+  return connection_->{{ $m.Codec.Name }}(request);
+}
+      {{- end }}
+    {{- end }}
+
+{{ .Codec.ReturnType }}
+{{ $classPrefix }}Client::{{ .Codec.Name }}(
+    {{ .Codec.RequestType }} const& request, Options opts) {
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  return connection_->{{ .Codec.Name }}(request);
+}
+    {{- if .Codec.IsSetIamPolicy }}
+
+StatusOr<google::iam::v1::Policy> {{ $classPrefix }}Client::SetIamPolicy(
+    std::string const& resource, IamUpdater const& updater, Options opts) {
+  internal::CheckExpectedOptions<{{ $classPrefix }}BackoffPolicyOption>(
+      opts, __func__);
+  internal::OptionsSpan span(internal::MergeOptions(std::move(opts), options_));
+  google::iam::v1::GetIamPolicyRequest get_request;
+  get_request.set_resource(resource);
+  google::iam::v1::SetIamPolicyRequest set_request;
+  set_request.set_resource(resource);
+  auto backoff_policy =
+      internal::CurrentOptions().get<{{ $classPrefix }}BackoffPolicyOption>();
+  if (backoff_policy != nullptr) {
+    backoff_policy = backoff_policy->clone();
+  }
+  for (;;) {
+    auto recent = connection_->GetIamPolicy(get_request);
+    if (!recent) {
+      return recent.status();
+    }
+    auto policy = updater(*std::move(recent));
+    if (!policy) {
+      return internal::CancelledError(
+          "updater did not yield a policy",
+          GCP_ERROR_INFO().WithMetadata("gl-cpp.error.origin", "client"));
+    }
+    *set_request.mutable_policy() = *std::move(policy);
+    auto result = connection_->SetIamPolicy(set_request);
+    if (result || result.status().code() != StatusCode::kAborted ||
+        backoff_policy == nullptr) {
+      return result;
+    }
+    std::this_thread::sleep_for(backoff_policy->OnCompletion());
+  }
+}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.Namespace }}

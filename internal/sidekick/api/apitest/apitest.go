@@ -156,6 +156,8 @@ func CheckMessage(t *testing.T, got *api.Message, want *api.Message) {
 		switch p.Last().String() {
 		case ".fields", ".oneOfs", ".parent", ".messages", ".enums", ".resource":
 			return true
+		case ".sourceFile":
+			return want.SourceFile() == ""
 		}
 		return false
 	}, cmp.Ignore())
@@ -213,9 +215,21 @@ func CheckEnum(t *testing.T, got api.Enum, want api.Enum) {
 // CheckService compares two `Service` instances ignoring method order.
 func CheckService(t *testing.T, got *api.Service, want *api.Service) {
 	t.Helper()
+	ignoreSvc := []string{"methods"}
+	if want != nil {
+		if want.SourceFile() == "" {
+			ignoreSvc = append(ignoreSvc, "sourceFile")
+		}
+		if want.APIVersion() == "" {
+			ignoreSvc = append(ignoreSvc, "apiVersion")
+		}
+		if len(want.OAuthScopes()) == 0 {
+			ignoreSvc = append(ignoreSvc, "oauthScopes")
+		}
+	}
 	if diff := cmp.Diff(want, got,
 		AllowUnexported(),
-		IgnoreServiceFields("methods"),
+		IgnoreServiceFields(ignoreSvc...),
 	); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}

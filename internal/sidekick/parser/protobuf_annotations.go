@@ -214,6 +214,55 @@ func parseAPIVersion(serviceID string, m proto.Message) string {
 	panic(fmt.Sprintf("bad api_version type, this is unexpected as protoc validates the `google.api.api_version` type. serviceID=%s, apiVersion=%q", serviceID, apiVersion))
 }
 
+func parseOAuthScopes(m proto.Message) []string {
+	if !proto.HasExtension(m, eOauthScopes) {
+		return nil
+	}
+	raw, ok := proto.GetExtension(m, eOauthScopes).(string)
+	if !ok || raw == "" {
+		return nil
+	}
+	var scopes []string
+	for s := range strings.SplitSeq(raw, ",") {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			scopes = append(scopes, trimmed)
+		}
+	}
+	return scopes
+}
+
+func parseOperationService(m *descriptorpb.MethodDescriptorProto) string {
+	if !proto.HasExtension(m.GetOptions(), eOperationService) {
+		return ""
+	}
+	v, _ := proto.GetExtension(m.GetOptions(), eOperationService).(string)
+	return v
+}
+
+func parseOperationPollingMethod(m *descriptorpb.MethodDescriptorProto) bool {
+	if !proto.HasExtension(m.GetOptions(), eOperationPollingMethod) {
+		return false
+	}
+	v, _ := proto.GetExtension(m.GetOptions(), eOperationPollingMethod).(bool)
+	return v
+}
+
+func parseOperationRequestField(f *descriptorpb.FieldDescriptorProto) string {
+	if !proto.HasExtension(f.GetOptions(), eOperationRequestField) {
+		return ""
+	}
+	v, _ := proto.GetExtension(f.GetOptions(), eOperationRequestField).(string)
+	return v
+}
+
+func parseOperationResponseField(f *descriptorpb.FieldDescriptorProto) string {
+	if !proto.HasExtension(f.GetOptions(), eOperationResponseField) {
+		return ""
+	}
+	v, _ := proto.GetExtension(f.GetOptions(), eOperationResponseField).(string)
+	return v
+}
+
 func protobufIsAutoPopulated(field *descriptorpb.FieldDescriptorProto) bool {
 	if field.GetType() != descriptorpb.FieldDescriptorProto_TYPE_STRING {
 

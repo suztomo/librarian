@@ -57,6 +57,10 @@ type Method struct {
 	operationInfo *OperationInfo
 	// discoveryLro has a value if this is a discovery-style long-running operation.
 	discoveryLro *DiscoveryLro
+	// operationService is the value of the `google.cloud.operation_service` annotation (AIP-151 Extended Operations).
+	operationService string
+	// operationPollingMethod is true if the method has `google.cloud.operation_polling_method = true`.
+	operationPollingMethod bool
 	// routing contains the routing annotations, if any.
 	routing []*RoutingInfo
 	// autoPopulated contains the auto-populated (request_id) field, if any, as defined in
@@ -195,6 +199,16 @@ func (m *Method) OperationInfo() *OperationInfo {
 // DiscoveryLro returns a value if this is a discovery-style long-running operation.
 func (m *Method) DiscoveryLro() *DiscoveryLro {
 	return m.discoveryLro
+}
+
+// OperationService returns the `google.cloud.operation_service` annotation value, if any.
+func (m *Method) OperationService() string {
+	return m.operationService
+}
+
+// OperationPollingMethod returns true if `google.cloud.operation_polling_method` is set.
+func (m *Method) OperationPollingMethod() bool {
+	return m.operationPollingMethod
 }
 
 // Routing returns the routing annotations, if any.

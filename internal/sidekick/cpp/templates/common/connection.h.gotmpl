@@ -1,0 +1,189 @@
+{{/*
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+{{- include "templates/partials/license" . }}
+
+#ifndef {{ .Codec.HeaderGuardPrefix }}CONNECTION_H
+#define {{ .Codec.HeaderGuardPrefix }}CONNECTION_H
+{{- "\n" }}
+{{- range .Codec.ConnectionHIncludes }}
+#include {{ . }}
+{{- end }}
+{{- if .Codec.HasLocationOverload }}
+#include <string>
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_open" .Codec.Namespace }}
+
+/// The retry policy for `{{ .Codec.ClassPrefix }}Connection`.
+class {{ .Codec.ClassPrefix }}RetryPolicy : public ::google::cloud::RetryPolicy {
+ public:
+  /// Creates a new instance of the policy, reset to the initial state.
+  virtual std::unique_ptr<{{ .Codec.ClassPrefix }}RetryPolicy> clone() const = 0;
+};
+
+/**
+ * A retry policy for `{{ .Codec.ClassPrefix }}Connection` based on counting errors.
+ *
+ * This policy stops retrying if:
+ * - An RPC returns a non-transient error.
+ * - More than a prescribed number of transient failures is detected.
+ */
+class {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy
+    : public {{ .Codec.ClassPrefix }}RetryPolicy {
+ public:
+  explicit {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy(
+      int maximum_failures)
+      : impl_(maximum_failures) {}
+
+  {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy(
+      {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy&& rhs) noexcept
+      : {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy(
+            rhs.maximum_failures()) {}
+  {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy(
+      {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy const& rhs) noexcept
+      : {{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy(
+            rhs.maximum_failures()) {}
+
+  int maximum_failures() const { return impl_.maximum_failures(); }
+
+  bool OnFailure(Status const& status) override {
+    return impl_.OnFailure(status);
+  }
+  bool IsExhausted() const override { return impl_.IsExhausted(); }
+  bool IsPermanentFailure(Status const& status) const override {
+    return impl_.IsPermanentFailure(status);
+  }
+  std::unique_ptr<{{ .Codec.ClassPrefix }}RetryPolicy> clone() const override {
+    return std::make_unique<{{ .Codec.ClassPrefix }}LimitedErrorCountRetryPolicy>(
+        maximum_failures());
+  }
+
+  // This is provided only for backwards compatibility.
+  using BaseType = {{ .Codec.ClassPrefix }}RetryPolicy;
+
+ private:
+  google::cloud::internal::LimitedErrorCountRetryPolicy<
+      {{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}RetryTraits>
+      impl_;
+};
+
+/**
+ * A retry policy for `{{ .Codec.ClassPrefix }}Connection` based on elapsed time.
+ *
+ * This policy stops retrying if:
+ * - An RPC returns a non-transient error.
+ * - The elapsed time in the retry loop exceeds a prescribed duration.
+ */
+class {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy
+    : public {{ .Codec.ClassPrefix }}RetryPolicy {
+ public:
+  template <typename DurationRep, typename DurationPeriod>
+  explicit {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy(
+      std::chrono::duration<DurationRep, DurationPeriod> maximum_duration)
+      : impl_(maximum_duration) {}
+
+  {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy(
+      {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy&& rhs) noexcept
+      : {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy(rhs.maximum_duration()) {}
+  {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy(
+      {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy const& rhs) noexcept
+      : {{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy(rhs.maximum_duration()) {}
+
+  std::chrono::milliseconds maximum_duration() const {
+    return impl_.maximum_duration();
+  }
+
+  bool OnFailure(Status const& status) override {
+    return impl_.OnFailure(status);
+  }
+  bool IsExhausted() const override { return impl_.IsExhausted(); }
+  bool IsPermanentFailure(Status const& status) const override {
+    return impl_.IsPermanentFailure(status);
+  }
+  std::unique_ptr<{{ .Codec.ClassPrefix }}RetryPolicy> clone() const override {
+    return std::make_unique<{{ .Codec.ClassPrefix }}LimitedTimeRetryPolicy>(
+        maximum_duration());
+  }
+
+  // This is provided only for backwards compatibility.
+  using BaseType = {{ .Codec.ClassPrefix }}RetryPolicy;
+
+ private:
+  google::cloud::internal::LimitedTimeRetryPolicy<
+      {{ .Codec.InternalNamespace }}::{{ .Codec.ClassPrefix }}RetryTraits>
+      impl_;
+};
+
+/**
+ * The `{{ .Codec.ClassPrefix }}Connection` object for `{{ .Codec.ClassPrefix }}Client`.
+ */
+class {{ .Codec.ClassPrefix }}Connection {
+ public:
+  virtual ~{{ .Codec.ClassPrefix }}Connection() = 0;
+
+  virtual Options options() { return Options{}; }
+{{- range .Codec.Methods }}
+  {{- "\n" }}
+  {{- if .Codec.IsPagination }}
+  virtual {{ .Codec.PaginationRangeType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} request);
+  {{- else if .Codec.IsAnyLRO }}
+  virtual {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request);
+
+  virtual StatusOr<{{ .Codec.LROOperationType }}> {{ .Codec.Name }}(
+      NoAwaitTag, {{ .Codec.RequestType }} const& request);
+
+  virtual {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.LROOperationType }} const& operation);
+  {{- else if .Codec.IsStreamingRead }}
+  virtual StreamRange<{{ .Codec.ResponseType }}> {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request);
+  {{- else if .Codec.IsBidiStreaming }}
+  virtual std::unique_ptr<::google::cloud::AsyncStreamingReadWriteRpc<
+      {{ .Codec.RequestType }}, {{ .Codec.ResponseType }}>>
+  Async{{ .Codec.Name }}();
+  {{- else if not .Codec.IsStreamingWrite }}
+  virtual {{ .Codec.ReturnType }} {{ .Codec.Name }}(
+      {{ .Codec.RequestType }} const& request);
+  {{- end }}
+{{- end }}
+};
+{{- if .Codec.GenerateGrpcTransport }}
+  {{- if .Codec.HasLocationOverload }}
+
+/**
+ * A factory function to construct an object of type
+ * `{{ .Codec.ClassPrefix }}Connection`.
+ */
+std::shared_ptr<{{ .Codec.ClassPrefix }}Connection>
+Make{{ .Codec.ClassPrefix }}Connection(std::string const& location,
+                                       Options options = {});
+  {{- end }}
+  {{- if .Codec.HasNoLocationOverload }}
+
+/**
+ * A factory function to construct an object of type
+ * `{{ .Codec.ClassPrefix }}Connection`.
+ */
+std::shared_ptr<{{ .Codec.ClassPrefix }}Connection>
+Make{{ .Codec.ClassPrefix }}Connection(Options options = {});
+  {{- end }}
+{{- end }}
+{{- "\n" }}
+{{- include "templates/partials/namespace_close" .Codec.Namespace }}
+
+#endif  // {{ .Codec.HeaderGuardPrefix }}CONNECTION_H

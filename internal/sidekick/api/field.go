@@ -95,6 +95,10 @@ type Field struct {
 	// ResourceNamePattern is a parsed representation of the resource pattern associated
 	// with this field.
 	resourceNamePattern *ResourceNamePattern
+	// operationRequestField is the value of `google.cloud.operation_request_field` (AIP-151 Extended Operations).
+	operationRequestField string
+	// operationResponseField is the value of `google.cloud.operation_response_field` (AIP-151 Extended Operations).
+	operationResponseField string
 	// Codec is a placeholder to put language specific annotations.
 	codec any
 }
@@ -275,6 +279,16 @@ func (f *Field) IsObject() bool {
 // IsResourceReference returns true if the field is annotated with google.api.resource_reference.
 func (f *Field) IsResourceReference() bool {
 	return f.resourceReference != nil
+}
+
+// OperationRequestField returns the `google.cloud.operation_request_field` annotation value, if any.
+func (f *Field) OperationRequestField() string {
+	return f.operationRequestField
+}
+
+// OperationResponseField returns the `google.cloud.operation_response_field` annotation value, if any.
+func (f *Field) OperationResponseField() string {
+	return f.operationResponseField
 }
 
 // MarkSkipProtoConversionIfAllowed marks f as skipping proto conversion if its
